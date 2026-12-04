@@ -1,0 +1,112 @@
+# Production on a VPS
+
+One server runs everything with Docker Compose:
+
+| Service    | Does                                                                        |
+| ---------- | --------------------------------------------------------------------------- |
+| `caddy`    | HTTPS with automatic certificates; `/api/*` → api, everything else → web    |
+| `web`      | Next.js standalone server (image from GHCR)                                 |
+| `api`      | Express API (image from GHCR)                                               |
+| `postgres` | Postgres 16, data in the `postgres_data` volume                             |
+| `backup`   | Nightly `pg_dump`, encrypted with your passphrase, uploaded to an S3 bucket |
+
+CI builds the images, copies this folder to the server and runs `deploy.sh`, which pulls the new images, restarts what changed, waits for the API and applies migrations. Caddy answers 404 to `/api/v1/migrations`, so only `deploy.sh` can reach that endpoint, from inside the container.
+
+A 1 GB VPS is enough for a handful of users: nothing is built on the server except the small backup image.
+
+## One-time setup
+
+### 1. Server
+
+Install Docker Engine with the Compose plugin, open ports 80 and 443, then create a user for deploys:
+
+```bash
+sudo adduser --disabled-password --gecos "" deploy
+sudo usermod -aG docker deploy
+sudo mkdir -p /opt/buzzy-finance && sudo chown deploy:deploy /opt/buzzy-finance
+```
+
+Membership of the `docker` group is equivalent to root on that machine. Keep this key for deploys only.
+
+### 2. Deploy key
+
+On your own computer:
+
+```bash
+ssh-keygen -t ed25519 -f buzzy-deploy -N "" -C "github-actions-deploy"
+```
+
+Append `buzzy-deploy.pub` to `/home/deploy/.ssh/authorized_keys` on the server. Then record the server's host key, so CI refuses to talk to anything else:
+
+```bash
+ssh-keyscan -H your.server.ip
+```
+
+### 3. Domain
+
+Point an `A` (and `AAAA`, if the server has IPv6) record for your domain at the server. Caddy requests the certificate on first start.
+
+### 4. Backup bucket (free)
+
+Backblaze B2 (or Cloudflare R2) gives 10 GB free; a database this size uses a few MB per backup.
+
+1. Create a **private** bucket.
+2. In B2, set the bucket's lifecycle rule to **Keep only the last version of the file**. Otherwise deleted backups stay as hidden versions and keep counting.
+3. Create an application key restricted to that bucket. Note the key id, the key, and the bucket's S3 endpoint (for example `https://s3.us-west-004.backblazeb2.com`).
+
+### 5. `.env` on the server
+
+```bash
+scp infra/prod/.env.example deploy@your.server.ip:/opt/buzzy-finance/.env
+ssh deploy@your.server.ip
+chmod 600 /opt/buzzy-finance/.env && nano /opt/buzzy-finance/.env
+```
+
+Fill in every value. `openssl rand -hex 24` makes a good database password, `openssl rand -base64 32` a good auth secret. Save `BACKUP_PASSPHRASE` in your password manager as well: without it the backups cannot be decrypted, and it must not exist only on the server you are backing up.
+
+Activation emails need an SMTP provider (`SMTP_*`, `EMAIL_SENDER`). Without one, sign-up cannot finish.
+
+### 6. GitHub
+
+In the repository settings:
+
+- **Secrets** (repository, or the `production` environment): `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY` (the contents of the private key `buzzy-deploy`), `VPS_KNOWN_HOSTS` (the `ssh-keyscan` output).
+- **Variables**: `DEPLOY_ENABLED` = `true`. Optional: `DEPLOY_PATH` (default `/opt/buzzy-finance`), `VPS_PORT` (default `22`).
+
+The next push to `main` deploys. Deploys only run on pushes to `main`, never on pull requests, so code from a fork never sees these secrets.
+
+## Operations
+
+Run these on the server in `/opt/buzzy-finance`.
+
+| Task                          | Command                                                                                                                                            |
+| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Status                        | `docker compose ps`                                                                                                                                |
+| Logs                          | `docker compose logs -f api` (or `web`, `caddy`, `backup`)                                                                                         |
+| Back up now                   | `docker compose run --rm backup backup.sh`                                                                                                         |
+| List backups                  | `docker compose run --rm backup restore.sh`                                                                                                        |
+| Roll back to an earlier build | `API_IMAGE=…:<sha> WEB_IMAGE=…:<sha> ./deploy.sh` (needs `docker login ghcr.io` with a token that can read packages, while the images are private) |
+
+### Check that a backup restores
+
+Do this once after setup and then every month or so. It restores the newest backup into a scratch database and leaves the live one alone:
+
+```bash
+docker compose exec postgres sh -c 'createdb -U "$POSTGRES_USER" restore_check'
+docker compose run --rm backup restore.sh latest restore_check
+docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d restore_check -c "select count(*) from users"'
+docker compose exec postgres sh -c 'dropdb -U "$POSTGRES_USER" restore_check'
+```
+
+### Restore after losing data
+
+This replaces the live tables with the backup's.
+
+```bash
+docker compose stop api
+docker compose run --rm backup restore.sh                      # pick a backup name
+docker compose run --rm backup restore.sh <backup-name>        # restores into POSTGRES_DB
+docker compose start api
+```
+
+On a brand-new server, do the one-time setup, deploy once, then restore.

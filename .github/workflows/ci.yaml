@@ -1,0 +1,168 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  api:
+    name: API · build, test, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @buzzy-finance/api build
+      - name: Integration tests
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first
+        run: pnpm --filter @buzzy-finance/api test
+      - run: pnpm --filter @buzzy-finance/api lint:prettier:check
+      - run: pnpm --filter @buzzy-finance/api lint:eslint:check
+
+  web:
+    name: Web · build, test, lint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @buzzy-finance/web build
+      - run: pnpm --filter @buzzy-finance/web test
+      - run: pnpm --filter @buzzy-finance/web lint:prettier:check
+      - run: pnpm --filter @buzzy-finance/web lint:eslint:check
+      - name: Root files format check
+        run: pnpm lint:prettier:check
+
+  e2e:
+    name: E2E · browser → web → api → Postgres
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: corepack enable pnpm
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec playwright install --with-deps chromium
+      - name: Playwright
+        env:
+          NODE_OPTIONS: --dns-result-order=ipv4first
+        run: pnpm test:e2e
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: playwright-report/
+          retention-days: 7
+
+  deploy:
+    name: Deploy to VPS
+    # Off until the repository variable DEPLOY_ENABLED is "true" (see infra/prod/README.md).
+    # Never runs for pull requests, so code from a fork can't reach the secrets.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    needs: [api, web, e2e]
+    runs-on: ubuntu-latest
+    environment: production
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/buzzy-finance' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Image names
+        id: images
+        run: |
+          owner="$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')"
+          echo "api=ghcr.io/$owner/buzzy-finance-api" >> "$GITHUB_OUTPUT"
+          echo "web=ghcr.io/$owner/buzzy-finance-web" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push API image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/api/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.images.outputs.api }}:${{ github.sha }}
+            ${{ steps.images.outputs.api }}:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=api
+          cache-to: type=gha,mode=max,scope=api
+
+      - name: Build and push web image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: apps/web/Dockerfile
+          push: true
+          tags: |
+            ${{ steps.images.outputs.web }}:${{ github.sha }}
+            ${{ steps.images.outputs.web }}:latest
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+          cache-from: type=gha,scope=web
+          cache-to: type=gha,mode=max,scope=web
+
+      - name: Configure SSH
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          {
+            echo "Host vps"
+            echo "  HostName ${{ secrets.VPS_HOST }}"
+            echo "  User ${{ secrets.VPS_USER }}"
+            echo "  Port ${{ vars.VPS_PORT || '22' }}"
+            echo "  IdentityFile ~/.ssh/deploy_key"
+            echo "  IdentitiesOnly yes"
+            echo "  StrictHostKeyChecking yes"
+          } > ~/.ssh/config
+
+      - name: Copy stack files
+        run: tar -C infra/prod -czf - . | ssh vps "mkdir -p '$DEPLOY_PATH' && tar -C '$DEPLOY_PATH' -xzf -"
+
+      - name: Deploy
+        env:
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          printf '%s' "$GHCR_TOKEN" | ssh vps "docker login ghcr.io -u '${{ github.actor }}' --password-stdin"
+          ssh vps "API_IMAGE='${{ steps.images.outputs.api }}:${{ github.sha }}' \
+            WEB_IMAGE='${{ steps.images.outputs.web }}:${{ github.sha }}' \
+            '$DEPLOY_PATH/deploy.sh'"
+
+      - name: Log out of GHCR on the VPS
+        if: always()
+        run: ssh vps "docker logout ghcr.io" || true

@@ -1,0 +1,17 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The migrations endpoint has no auth. deploy.sh calls it from inside the
+	# api container; the internet never reaches it.
+	handle /api/v1/migrations* {
+		respond 404
+	}
+
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
