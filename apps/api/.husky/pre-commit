@@ -1,0 +1,3 @@
+pnpm test
+pnpm lint:prettier
+pnpm lint:eslint:check
