@@ -22,4 +22,5 @@ export interface BaseMigrationsConfig {
   verbose: boolean;
   dryRun: boolean;
   migrationsTable: string;
+  ignorePattern: string;
 }

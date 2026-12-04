@@ -8,7 +8,7 @@ export const DATABASE_CONFIG: DatabaseConfig = {
   database: process.env.POSTGRES_DB as string,
   user: process.env.POSTGRES_USER as string,
   password: process.env.POSTGRES_PASSWORD as string,
-  ssl: getSSLMode(process.env.NODE_ENV as string),
+  ssl: process.env.POSTGRES_SSL === "false" ? false : getSSLMode(process.env.NODE_ENV as string),
 };
 
 export const MIGRATIONS_CONFIG: BaseMigrationsConfig = {
@@ -18,4 +18,6 @@ export const MIGRATIONS_CONFIG: BaseMigrationsConfig = {
   verbose: false,
   dryRun: false,
   migrationsTable: "pgmigrations",
+  // The build emits .d.ts and .map files next to each compiled migration; the runner would try to load them.
+  ignorePattern: String.raw`(\..*|.*\.d\.ts|.*\.map)`,
 };
