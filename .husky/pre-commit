@@ -1,0 +1,4 @@
+pnpm test
+pnpm -r lint:prettier
+pnpm lint:prettier
+pnpm -r lint:eslint:check

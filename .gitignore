@@ -1,0 +1,27 @@
+node_modules
+.DS_Store
+.vercel
+dist
+build
+.next
+next-env.d.ts
+out
+coverage
+*.tsbuildinfo
+.eslintcache
+
+# Env files hold secrets. Only the local-only development files are committed,
+# so CI and a fresh clone can run without any secret.
+.env*
+!apps/api/.env.development
+!apps/web/.env.development
+!infra/prod/.env.example
+
+# Agent scratch output
+apps/api/.checks
+.claude/settings.local.json
+
+# Playwright
+playwright-report/
+test-results/
+blob-report/

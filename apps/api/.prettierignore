@@ -1,7 +1,7 @@
-!.storybookAdd commentMore actions
-!.jest
 build
 coverage
 node_modules
-.env
+dist
+.checks
+.env*
 .docs

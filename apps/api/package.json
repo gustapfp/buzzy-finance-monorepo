@@ -1,5 +1,5 @@
 {
-  "name": "buzzy-finance-backend",
+  "name": "@buzzy-finance/api",
   "version": "1.0.0",
   "description": "",
   "main": "app/api/server.ts",
@@ -10,7 +10,6 @@
     "lint:prettier": "prettier --write \"**/*.{js,jsx,ts,tsx,json,css,md}\"",
     "lint:prettier:check": "prettier --check \"**/*.{js,jsx,ts,tsx,json,css,md}\"",
     "lint:eslint:check": "eslint .",
-    "prepare": "husky",
     "test": "pnpm run compose:up && export LOG_LEVEL=silent && tsx --env-file=.env.development app/infra/scripts/waitForPostgres.ts && concurrently -n express,jest --hide express -k --success command-jest \"tsx watch --env-file=.env.development app/api/server.ts\" \"jest --runInBand\"",
     "watch": "pnpm run compose:up && export LOG_LEVEL=silent && tsx --env-file=.env.development app/infra/scripts/waitForPostgres.ts && (tsx watch --env-file=.env.development app/api/server.ts >/dev/null 2>&1 & pid=$!; trap 'kill $pid 2>/dev/null' EXIT INT TERM; jest --watch --verbose --runInBand)",
     "compose:up": "docker compose -f ./app/infra/docker/docker-compose.yml up -d",
@@ -22,17 +21,8 @@
     "migrate:down": " node-pg-migrate -j ts -m ./app/infra/migrations  --envPath .env.development down",
     "migrate:redo": " node-pg-migrate  -j ts -m ./app/infra/migrations --envPath .env.development redo"
   },
-  "repository": {
-    "type": "git",
-    "url": "git+https://github.com/gustapfp/buzzy-finance-service.git"
-  },
   "author": "gustapfp",
-  "license": "ISC",
-  "bugs": {
-    "url": "https://github.com/gustapfp/buzzy-finance-service/issues"
-  },
-  "homepage": "https://github.com/gustapfp/buzzy-finance-service#readme",
-  "packageManager": "pnpm@10.30.0",
+  "license": "UNLICENSED",
   "dependencies": {
     "@types/bcrypt": "^6.0.0",
     "@types/nodemailer": "^8.0.2",
@@ -53,8 +43,6 @@
   "devDependencies": {
     "@babel/preset-env": "^7.29.7",
     "@babel/preset-typescript": "^7.29.7",
-    "@commitlint/cli": "^21.2.3",
-    "@commitlint/config-conventional": "^21.2.3",
     "@eslint/js": "^10.0.1",
     "@types/async-retry": "^1.4.9",
     "@types/cookie-parser": "^1.4.10",
@@ -66,7 +54,6 @@
     "concurrently": "^10.0.5",
     "eslint": "^10.11.0",
     "eslint-config-prettier": "^10.1.8",
-    "husky": "^9.1.7",
     "jest": "^30.5.2",
     "prettier": "3.8.3",
     "ts-jest": "^29.4.14",
@@ -74,5 +61,6 @@
     "tsc-alias": "^1.9.5",
     "typescript": "^6.0.3",
     "typescript-eslint": "^8.70.1"
-  }
+  },
+  "private": true
 }

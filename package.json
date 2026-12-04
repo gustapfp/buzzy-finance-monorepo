@@ -1,0 +1,24 @@
+{
+  "name": "buzzy-finance",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "gustapfp",
+  "packageManager": "pnpm@10.30.0",
+  "scripts": {
+    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
+    "build": "pnpm -r build",
+    "test": "pnpm -r --workspace-concurrency=1 test",
+    "test:e2e": "playwright test",
+    "lint": "pnpm -r lint:eslint:check && pnpm -r lint:prettier:check && pnpm lint:prettier:check",
+    "lint:prettier": "prettier --write .",
+    "lint:prettier:check": "prettier --check .",
+    "prepare": "husky || true"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "^21.2.3",
+    "@commitlint/config-conventional": "^21.2.3",
+    "@playwright/test": "^1.65.2",
+    "husky": "^9.1.7",
+    "prettier": "3.8.3"
+  }
+}

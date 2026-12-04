@@ -1,8 +1,9 @@
-!.storybookAdd commentMore actions
-!.jest
 build
 coverage
-.next
 node_modules
-.env
+.next
+out
+next-env.d.ts
+.env*
 .docs
+public/assets

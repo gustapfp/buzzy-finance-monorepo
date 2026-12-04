@@ -1,5 +1,0 @@
-{
-  "editor.formatOnSave": true,
-  "editor.defaultFormatter": "esbenp.prettier-vscode",
-  "cSpell.words": ["buzzyfinance", "datname", "Millis", "pgmigrations", "postgres", "postgresql"]
-}

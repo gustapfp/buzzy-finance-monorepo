@@ -1,0 +1,12 @@
+packages:
+  - apps/*
+
+onlyBuiltDependencies:
+  - bcrypt
+  - esbuild
+  - sharp
+  - unrs-resolver
+
+overrides:
+  # better-auth lists next as an optional peer; without this the API image ships the web framework.
+  better-auth>next: "-"
