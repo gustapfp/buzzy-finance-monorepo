@@ -71,7 +71,11 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: stri
   try {
     const currentUser = await findSessionUser(session.userId);
     if (currentUser.username.toLowerCase() !== pathUsername.toLowerCase()) {
-      throw new ForbiddenError(null);
+      throw new ForbiddenError(
+        null,
+        "You can only change your own account.",
+        "Use the username of the account you are logged in with.",
+      );
     }
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
