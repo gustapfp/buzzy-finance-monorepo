@@ -11,12 +11,12 @@
 
 ## Summary
 
-Today Buzzy Finance has sign-up, activation and login, and a placeholder web page. This document maps every journey a person has after login: connecting their bank data, reviewing and classifying spending, budgeting, and setting money aside in eggs laid by the ocelot, the mascot. It does not move money, share finances between people, or pay for any service.
+Today Buzzy Finance has sign-up, activation and login, and a placeholder web page. This document maps every journey a person has after login: connecting their bank data, reviewing and classifying spending, budgeting, and setting money aside in eggs laid by the axolotl, the mascot. It does not move money, share finances between people, or pay for any service.
 
 1. Each person plugs in their own free MeuPluggy access; Buzzy copies their data into its own Postgres once a day.
 2. Buzzy's copy is the source of truth for everything the person adds: categories, etiquetas, splits, reviews, eggs.
 3. New transactions land in a review queue with a suggestion from the person's own rules; a swipe confirms or corrects. Money moved between the person's own accounts is linked by Buzzy and never counts as spending.
-4. Savings are labelled, never moved: an egg marks amounts of investments and accounts for a purpose. An egg with a target hatches a baby ocelot when the target is reached.
+4. Savings are labelled, never moved: an egg marks amounts of investments and accounts for a purpose. An egg with a target hatches a baby axolotl when the target is reached.
 
 **What is expensive to get wrong:** the identity of a transaction and where its classification lives ([D2](#d2--buzzy-owns-identity), [D4](#d4--parts-carry-classification)). Pluggy changes transaction ids; a wrong choice loses the person's review work or double-counts spending, and fixing it means migrating every row. Second: a leaked Pluggy secret exposes a person's full bank history ([D1](#d1--own-pluggy-application)).
 
@@ -56,16 +56,16 @@ Today Buzzy Finance has sign-up, activation and login, and a placeholder web pag
 
 **Out**
 
-| Left out                                      | Why / where it lands                                                                          |
-| --------------------------------------------- | --------------------------------------------------------------------------------------------- |
-| Shared or household finances                  | People are unrelated; each record belongs to one person                                       |
-| Paid Pluggy plan, payments, PIX               | Zero-cost rule                                                                                |
-| Yield tracked inside an egg                   | Egg is a label ([D8](#d8--egg-is-a-label))                                                    |
-| Raising the baby ocelot by creating new metas | A later journey. An egg records when it hatched, so it can build on that                      |
-| Log in with Google or Microsoft               | Planned in `docs/ROADMAP/M2/M2I29/social-login.md`, not built yet. Nothing here depends on it |
-| E-mail alerts                                 | Notifications are in-app only                                                                 |
-| Foreign-currency balances                     | Everything is shown in reais ([D3](#d3--signed-centavos))                                     |
-| File import (OFX, CSV)                        | MeuPluggy was chosen over it                                                                  |
+| Left out                                       | Why / where it lands                                                                                  |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------- |
+| Shared or household finances                   | People are unrelated; each record belongs to one person                                               |
+| Paid Pluggy plan, payments, PIX                | Zero-cost rule                                                                                        |
+| Yield tracked inside an egg                    | Egg is a label ([D8](#d8--egg-is-a-label))                                                            |
+| Raising the baby axolotl by creating new metas | A later journey. An egg records when it hatched, so it can build on that                              |
+| Log in with Google or Microsoft                | Google designed in `docs/ROADMAP/M2/M2I29/google-login.md`, not built yet. Nothing here depends on it |
+| E-mail alerts                                  | Notifications are in-app only                                                                         |
+| Foreign-currency balances                      | Everything is shown in reais ([D3](#d3--signed-centavos))                                             |
+| File import (OFX, CSV)                         | MeuPluggy was chosen over it                                                                          |
 
 **Unchanged** (so nobody hunts): `users`, `session`, Better Auth's `account` table, every existing route.
 
@@ -157,16 +157,16 @@ erDiagram
 
 ### Vocabulary
 
-| Term             | Means                                                                                                                                                                 |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Etiqueta**     | A label inside one category (delivery inside Alimentação). Table `tags`                                                                                               |
-| **Part**         | A slice of a transaction's amount with one category. An unsplit transaction has one part                                                                              |
-| **Egg** (ovo)    | A named purpose that amounts of investments and accounts are marked for. Laid by the ocelot, the mascot. It replaces what earlier notes call caixinha. Holds no money |
-| **Meta**         | An egg that has a target amount. Reaching it hatches a baby ocelot                                                                                                    |
-| **Free amount**  | The balance of an investment or account minus everything marked into eggs                                                                                             |
-| **Leg**          | One of the two transactions of a transfer: the debit or the credit                                                                                                    |
-| **Asset class**  | The person's grouping of investments (Renda fixa, Ações). The design system calls it asset type                                                                       |
-| **Category set** | A person's categories, etiquetas and rules. A published copy is a row of `category_templates`                                                                         |
+| Term             | Means                                                                                                                                                                  |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Etiqueta**     | A label inside one category (delivery inside Alimentação). Table `tags`                                                                                                |
+| **Part**         | A slice of a transaction's amount with one category. An unsplit transaction has one part                                                                               |
+| **Egg** (ovo)    | A named purpose that amounts of investments and accounts are marked for. Laid by the axolotl, the mascot. It replaces what earlier notes call caixinha. Holds no money |
+| **Meta**         | An egg that has a target amount. Reaching it hatches a baby axolotl                                                                                                    |
+| **Free amount**  | The balance of an investment or account minus everything marked into eggs                                                                                              |
+| **Leg**          | One of the two transactions of a transfer: the debit or the credit                                                                                                     |
+| **Asset class**  | The person's grouping of investments (Renda fixa, Ações). The design system calls it asset type                                                                        |
+| **Category set** | A person's categories, etiquetas and rules. A published copy is a row of `category_templates`                                                                          |
 
 ### Heavier alternative
 
@@ -247,28 +247,28 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 
 What needs somebody before this can ship. Defaults taken are in their slices.
 
-| Item                                                                                                                                     | Where it stands                                                  | Blocks                                               | Where                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------- |
-| O1 — What a MeuPluggy item really returns                                                                                                | spike, run by Gustavo (owner)                                    | the spec of Transaction and Investment               | [Investment](#investment)             |
-| O2 — Whether MeuPluggy's "personal use" terms allow each invited person to use their own Pluggy application with Buzzy                   | pending with Gustavo (owner), who reads the terms or asks Pluggy | go-live of PluggyConnection for anyone but the owner | [PluggyConnection](#pluggyconnection) |
-| O4 — The ocelot, the egg, the hatching and the baby as drawings. Section 8 of `docs/DESIGN/DESING.md` still says the mascot is undecided | needs design, by Gustavo (owner)                                 | the spec of Egg's screens                            | [Egg](#egg)                           |
-| O3 — How the swipe queue looks and feels, on phone and on laptop                                                                         | needs design, by Gustavo (owner)                                 | the spec of ReviewQueue's screen                     | [ReviewQueue](#reviewqueue)           |
+| Item                                                                                                                                             | Where it stands                                                  | Blocks                                               | Where                                 |
+| ------------------------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------- | ---------------------------------------------------- | ------------------------------------- |
+| O1 — What a MeuPluggy item really returns                                                                                                        | spike, run by Gustavo (owner)                                    | the spec of Transaction and Investment               | [Investment](#investment)             |
+| O2 — Whether MeuPluggy's "personal use" terms allow each invited person to use their own Pluggy application with Buzzy                           | pending with Gustavo (owner), who reads the terms or asks Pluggy | go-live of PluggyConnection for anyone but the owner | [PluggyConnection](#pluggyconnection) |
+| O4 — The axolotl, the egg, the hatching and the baby as drawings. Section 8 of `docs/DESIGN/DESING.md` names the axolotl but has no drawings yet | needs design, by Gustavo (owner)                                 | the spec of Egg's screens                            | [Egg](#egg)                           |
+| O3 — How the swipe queue looks and feels, on phone and on laptop                                                                                 | needs design, by Gustavo (owner)                                 | the spec of ReviewQueue's screen                     | [ReviewQueue](#reviewqueue)           |
 
 ## Slices
 
-| Slice                                   | Delivers                                                                     | Status                                       |
-| --------------------------------------- | ---------------------------------------------------------------------------- | -------------------------------------------- |
-| [PluggyConnection](#pluggyconnection)   | A person connects, sees health, disconnects, deletes their data              | clear — 1 default taken, go-live waits on O2 |
-| [Category](#category)                   | Categories, etiquetas, rules and the starting set                            | clear — 2 defaults taken                     |
-| [Transaction](#transaction)             | Daily sync, Extrato, spending by category, net worth                         | blocked by O1                                |
-| [Transfer](#transfer)                   | Money between own accounts shown as one movement, never as spending          | clear — 2 defaults taken                     |
-| [ReviewQueue](#reviewqueue)             | Swipe to confirm or correct, split, rule prompt                              | design                                       |
-| [Budget](#budget)                       | Monthly limit per category and its notifications                             | clear — 1 default taken                      |
-| [ManualTransaction](#manualtransaction) | Typed transactions and duplicate detection                                   | clear — 1 default taken                      |
-| [Recurrence](#recurrence)               | Recurring spending and what is still to come this month                      | clear — 2 defaults taken                     |
-| [CategoryTemplate](#categorytemplate)   | Gallery to publish and copy category sets                                    | clear — 1 default taken                      |
-| [Investment](#investment)               | Portfolio by asset class, movements                                          | spike                                        |
-| [Egg](#egg)                             | Eggs, amounts marked into them, and the baby ocelot when a target is reached | design                                       |
+| Slice                                   | Delivers                                                                      | Status                                       |
+| --------------------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------- |
+| [PluggyConnection](#pluggyconnection)   | A person connects, sees health, disconnects, deletes their data               | clear — 1 default taken, go-live waits on O2 |
+| [Category](#category)                   | Categories, etiquetas, rules and the starting set                             | clear — 2 defaults taken                     |
+| [Transaction](#transaction)             | Daily sync, Extrato, spending by category, net worth                          | blocked by O1                                |
+| [Transfer](#transfer)                   | Money between own accounts shown as one movement, never as spending           | clear — 2 defaults taken                     |
+| [ReviewQueue](#reviewqueue)             | Swipe to confirm or correct, split, rule prompt                               | design                                       |
+| [Budget](#budget)                       | Monthly limit per category and its notifications                              | clear — 1 default taken                      |
+| [ManualTransaction](#manualtransaction) | Typed transactions and duplicate detection                                    | clear — 1 default taken                      |
+| [Recurrence](#recurrence)               | Recurring spending and what is still to come this month                       | clear — 2 defaults taken                     |
+| [CategoryTemplate](#categorytemplate)   | Gallery to publish and copy category sets                                     | clear — 1 default taken                      |
+| [Investment](#investment)               | Portfolio by asset class, movements                                           | spike                                        |
+| [Egg](#egg)                             | Eggs, amounts marked into them, and the baby axolotl when a target is reached | design                                       |
 
 **Order:** PluggyConnection → Category → Transaction → Transfer → ReviewQueue → Budget → ManualTransaction → Recurrence → CategoryTemplate → Investment → Egg. The O1 spike runs first, alongside PluggyConnection and Category.
 
@@ -675,7 +675,7 @@ New records `investments`, `asset_classes`, `investment_movements`.
 
 ### Egg
 
-> **Delivers:** eggs, amounts of investments and accounts marked into them, Metas showing progress, and the baby ocelot when a target is reached.
+> **Delivers:** eggs, amounts of investments and accounts marked into them, Metas showing progress, and the baby axolotl when a target is reached.
 > **Status:** design · **Applies:** D3 (Signed centavos), D8 (Egg is a label) · **Depends on:** Transaction, Investment · **Screens:** Metas, Investimentos
 
 **Behaviour**
@@ -686,7 +686,7 @@ New records `investments`, `asset_classes`, `investment_movements`.
 | Mark part of a checking or savings balance               | Same as an investment. A credit card cannot be marked                                                                 | 200                                      |
 | Mark more than the free amount                           | Refused                                                                                                               | 422, "Esse ativo tem R$ 8.000,00 livres" |
 | The balance falls below what is marked on it             | Nothing is changed; the shortfall is shown; one notification                                                          | —                                        |
-| The marked amount reaches the egg's target               | The egg hatches: a baby ocelot is born, shown on Metas, with one notification                                         | —                                        |
+| The marked amount reaches the egg's target               | The egg hatches: a baby axolotl is born, shown on Metas, with one notification                                        | —                                        |
 | After hatching, the marked amount falls below the target | The baby stays born and grows sadder the further below it is. It is happy again when the amount is back at the target | —                                        |
 | The egg has no target                                    | It never hatches; it only separates money                                                                             | —                                        |
 
@@ -707,7 +707,7 @@ New records `eggs`, `egg_allocations`.
 
 **Needs design**
 
-- Design O4: the ocelot, the egg and the baby. It answers for: egg without target, egg in progress, the hatching, happy baby, sad baby. The design system today says the mascot only celebrates.
+- Design O4: the axolotl, the egg and the baby. It answers for: egg without target, egg in progress, the hatching, happy baby, sad baby. The design system today says the mascot only celebrates.
 
 ## References
 

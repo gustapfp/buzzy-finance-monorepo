@@ -262,7 +262,7 @@ Same rules. It may carry a bit more visual weight (more charts), but it gets no 
 
 ## 8. Mascot
 
-- Not defined yet (bee or owl). Until it is drawn, no screen should invent a character.
+- An axolotl. It lays the eggs that hold savings, and a baby axolotl hatches when an egg reaches its target. Until it is drawn, no screen should invent a character.
 - Style: flat, solid shapes, cream body (`#F6ECD6`), small charcoal eyes and mouth (`#2A2B2E`), no outline, on a `radius-tile` tile in `navy`, cropped by the tile's edge.
 - Where it appears: onboarding, empty states, goals reached, tips of the month (card on `sky-light`).
 - Where it never appears: in the middle of numbers, on amount errors, on payment screens.

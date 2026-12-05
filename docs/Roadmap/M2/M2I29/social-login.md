@@ -1,7 +1,8 @@
 # Google and Microsoft sign-in
 
 > Plan from this document. Each slice below carries its own shape — copy it, do not re-derive it.
-> Status: confirmed by the user, 2026-09-27
+> Status: superseded by [google-login.md](google-login.md), 2026-12-05. Google sign-in is designed there; Key decisions 2 and 6 below do not hold against Better Auth 1.7.6. The Microsoft parts remain the starting point for a later round.
+> Earlier status: confirmed by the user, 2026-09-27
 
 ## Situation
 
