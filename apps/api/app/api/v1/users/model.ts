@@ -6,9 +6,14 @@ import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { InternalServerError } from "infra/errors/InternalServerError";
 import { BaseError } from "infra/errors/BaseError";
-import { User, UserCreateRequestBody, UserGetByUsernameResponseBody, UserUpdateRequestBody } from "./types";
-import { getAuth, toAuthHeaders } from "api/utils/auth";
-import type { Request } from "express";
+import {
+  User,
+  UserCreateRequestBody,
+  UserGetByUsernameResponseBody,
+  UserUpdateRequestBody,
+  UserUpdateSession,
+} from "./types";
+import { getAuth } from "api/utils/auth";
 import {
   UPDATE_USER_STATEMENT,
   UPDATE_ACCOUNT_PASSWORD_STATEMENT,
@@ -22,6 +27,8 @@ import {
 } from "./consts";
 import { Permission, isValidPermission } from "infra/auth/authorization";
 import { PermissionError } from "infra/errors/PermissionError";
+import { ForbiddenError } from "infra/errors/ForbiddenError";
+import { UnauthorizedError } from "infra/errors/UnauthorizedError";
 
 const createUser = async (user: UserCreateRequestBody) => {
   try {
@@ -60,27 +67,25 @@ const createUser = async (user: UserCreateRequestBody) => {
   }
 };
 
-const updateUser = async (userUpdates: UserUpdateRequestBody, current_username: string, request: Request) => {
+const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: string, session: UserUpdateSession) => {
   try {
+    const currentUser = await findSessionUser(session.userId);
+    if (currentUser.username.toLowerCase() !== pathUsername.toLowerCase()) {
+      throw new ForbiddenError(null);
+    }
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
     }
     await newUserIsValid(userUpdates.email, userUpdates.username);
-    const currentUser = await findOneByEmailOrUsername(current_username);
     const nextUsername = userUpdates.username ?? currentUser.username;
     const nextEmail = (userUpdates.email ?? currentUser.email).toLowerCase();
-    const result = await DB.query(UPDATE_USER_STATEMENT, [current_username, nextUsername, nextEmail]);
+    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername, nextEmail]);
     const updatedUser = result.rows[0];
     if (userUpdates.password) {
       const { hashPassword } = await import("better-auth/crypto");
       const hash = await hashPassword(userUpdates.password);
       await DB.query(UPDATE_ACCOUNT_PASSWORD_STATEMENT, [currentUser.id, hash]);
-      const auth = await getAuth();
-      const headers = await toAuthHeaders(request.headers);
-      const session = await auth.api.getSession({ headers });
-      if (session && session.user.id === currentUser.id) {
-        await DB.query(DELETE_OTHER_SESSIONS_STATEMENT, [currentUser.id, session.session.token]);
-      }
+      await DB.query(DELETE_OTHER_SESSIONS_STATEMENT, [currentUser.id, session.sessionToken]);
     }
     return {
       username: updatedUser.username,
@@ -89,6 +94,17 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, current_username: 
     };
   } catch (err) {
     logger.error(err, "Error updating user");
+    throw err;
+  }
+};
+
+const findSessionUser = async (userId: string): Promise<User> => {
+  try {
+    return await findOneById(userId);
+  } catch (err) {
+    if (err instanceof NotFoundError) {
+      throw new UnauthorizedError(err);
+    }
     throw err;
   }
 };

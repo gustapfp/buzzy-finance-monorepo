@@ -32,7 +32,7 @@ SET
   email = $3,
   updated_at = timezone('utc', now())
 WHERE
-  username = $1
+  id = $1
 RETURNING *;
 `;
 

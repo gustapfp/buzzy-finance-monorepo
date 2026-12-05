@@ -13,6 +13,7 @@ import {
   listEmails,
   ISO_TIMESTAMP,
   UNAUTHORIZED_BODY,
+  FORBIDDEN_BODY,
 } from "../utils";
 import { Permission, PERMISSIONS } from "infra/auth/authorization";
 import userModel from "api/v1/users/model";
@@ -42,7 +43,7 @@ describe("PUT /v1/user/:username", () => {
       } finally {
         client.release();
       }
-      await createUser(seedUser);
+      await registerAndActivate(seedUser);
       const loginResponse = await loginUser({ email: seedUser.email, password: seedUser.password });
       cookie = extractSessionCookie(loginResponse);
     });
@@ -103,6 +104,9 @@ describe("PUT /v1/user/:username", () => {
     });
 
     it("Ignores a permission field in the payload and does not change stored permissions", async () => {
+      const before = await DB.query(`SELECT permission FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1;`, [
+        seedUser.username,
+      ]);
       const response = await updateUser(
         seedUser.username,
         {
@@ -122,7 +126,7 @@ describe("PUT /v1/user/:username", () => {
       const result = await DB.query(`SELECT permission FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1;`, [
         seedUser.username,
       ]);
-      expect(result.rows[0].permission).toEqual([]);
+      expect(result.rows[0].permission).toEqual(before.rows[0].permission);
     });
 
     it("Updates multiple fields at once", async () => {
@@ -195,7 +199,7 @@ describe("PUT /v1/user/:username", () => {
       } finally {
         client.release();
       }
-      await createUser(seedUser);
+      await registerAndActivate(seedUser);
       await createUser({
         username: "user2",
         email: "user2@gmail.com",
@@ -251,7 +255,7 @@ describe("PUT /v1/user/:username", () => {
       } finally {
         client.release();
       }
-      await createUser(seedUser);
+      await registerAndActivate(seedUser);
       const loginResponse = await loginUser({ email: seedUser.email, password: seedUser.password });
       cookie = extractSessionCookie(loginResponse);
     });
@@ -301,6 +305,144 @@ describe("PUT /v1/user/:username", () => {
       const updatedHash = afterUpdate.rows[0].password;
 
       expect(updatedHash).toBe(originalHash);
+    });
+  });
+
+  describe("Session and ownership", () => {
+    const otherUser = {
+      username: "user2",
+      email: "user2@gmail.com",
+      password: "user2234",
+    };
+
+    const storedAccount = async (username: string) => {
+      const result = await DB.query(
+        `SELECT users.username, users.email, users.updated_at, account.password FROM users JOIN account ON account.user_id = users.id WHERE LOWER(users.username) = LOWER($1) AND account.provider_id = 'credential' LIMIT 1;`,
+        [username],
+      );
+      return result.rows[0];
+    };
+
+    beforeEach(async () => {
+      client = await DB_POOL.connect();
+      try {
+        await cleanDatabase(client);
+        await applyMigrations();
+        await deleteAllEmails();
+      } finally {
+        client.release();
+      }
+      await registerAndActivate(seedUser);
+      await registerAndActivate(otherUser);
+    });
+
+    it("Without a session returns 401 and changes nothing", async () => {
+      const before = await storedAccount(seedUser.username);
+
+      const response = await updateUser(seedUser.username, {
+        username: "hijacked",
+        email: "attacker@gmail.com",
+        password: "attackerPassword",
+      });
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+      expect(await storedAccount(seedUser.username)).toEqual(before);
+      const oldLogin = await loginUser({ email: seedUser.email, password: seedUser.password });
+      expect(oldLogin.status).toBe(200);
+    });
+
+    it("With an invalid session cookie returns 401 and changes nothing", async () => {
+      const before = await storedAccount(seedUser.username);
+
+      const response = await updateUser(
+        seedUser.username,
+        { password: "attackerPassword" },
+        "better-auth.session_token=not-a-real-token",
+      );
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+      expect(await storedAccount(seedUser.username)).toEqual(before);
+    });
+
+    it("Without a session returns 401 before checking whether an email is taken", async () => {
+      const response = await updateUser(seedUser.username, { email: otherUser.email });
+
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+    });
+
+    it("With another user's session returns 403 and changes nothing", async () => {
+      const before = await storedAccount(seedUser.username);
+      const otherLogin = await loginUser({ email: otherUser.email, password: otherUser.password });
+      const otherCookie = extractSessionCookie(otherLogin);
+
+      const response = await updateUser(
+        seedUser.username,
+        {
+          username: "hijacked",
+          email: "attacker@gmail.com",
+          password: "attackerPassword",
+        },
+        otherCookie,
+      );
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(FORBIDDEN_BODY);
+      expect(await storedAccount(seedUser.username)).toEqual(before);
+      expect(await storedAccount(otherUser.username)).toMatchObject({
+        username: otherUser.username,
+        email: otherUser.email,
+      });
+      const oldLogin = await loginUser({ email: seedUser.email, password: seedUser.password });
+      expect(oldLogin.status).toBe(200);
+      expect((await getCurrentUser(otherCookie)).status).toBe(200);
+    });
+
+    it("With a session and a username that does not exist returns 403", async () => {
+      const login = await loginUser({ email: seedUser.email, password: seedUser.password });
+
+      const response = await updateUser("nobody", { username: "renamed" }, extractSessionCookie(login));
+
+      expect(response.status).toBe(403);
+      expect(await response.json()).toEqual(FORBIDDEN_BODY);
+      expect(await storedAccount(seedUser.username)).toMatchObject({ username: seedUser.username });
+    });
+
+    it("With the user's own session updates their own row", async () => {
+      const login = await loginUser({ email: seedUser.email, password: seedUser.password });
+
+      const response = await updateUser(
+        seedUser.username,
+        { username: "renamed", email: "renamed@gmail.com" },
+        extractSessionCookie(login),
+      );
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        username: "renamed",
+        email: "renamed@gmail.com",
+        updated_at: expect.stringMatching(ISO_TIMESTAMP),
+      });
+      expect(await storedAccount("renamed")).toMatchObject({ username: "renamed", email: "renamed@gmail.com" });
+      expect(await storedAccount(otherUser.username)).toMatchObject({
+        username: otherUser.username,
+        email: otherUser.email,
+      });
+    });
+
+    it("With the user's own session accepts the username in a different case", async () => {
+      const login = await loginUser({ email: seedUser.email, password: seedUser.password });
+
+      const response = await updateUser("USER1", { email: "cased@gmail.com" }, extractSessionCookie(login));
+
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({
+        username: seedUser.username,
+        email: "cased@gmail.com",
+        updated_at: expect.stringMatching(ISO_TIMESTAMP),
+      });
     });
   });
 
