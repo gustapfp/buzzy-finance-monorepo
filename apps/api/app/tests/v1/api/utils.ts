@@ -67,6 +67,13 @@ export const UNAUTHORIZED_BODY = {
   status_code: 401,
 };
 
+export const FORBIDDEN_BODY = {
+  name: "forbidden",
+  message: "You can only change your own account.",
+  action: "Use the username of the account you are logged in with.",
+  status_code: 403,
+};
+
 export const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
 
 export const extractSessionCookie = (response: Response): string => {

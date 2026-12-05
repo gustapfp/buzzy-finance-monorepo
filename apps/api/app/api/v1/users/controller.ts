@@ -40,7 +40,11 @@ export const createUserController = async (request: UserCreateRequest, response:
 
 export const updateUserController = async (request: UserUpdateRequest, response: UserUpdateResponse) => {
   try {
-    const updatedUser = await userModel.updateUser(request.body, request.params.username, request);
+    const session = await sessionModel.validateUserSession(request);
+    const updatedUser = await userModel.updateUser(request.body, request.params.username, {
+      userId: session.user.id,
+      sessionToken: session.session.token,
+    });
     return response.status(200).json(updatedUser);
   } catch (err) {
     return handleUnexpectedError(err, response);
