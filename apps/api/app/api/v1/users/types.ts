@@ -54,6 +54,11 @@ export type UserUpdateRequestBody = {
 
 export type UserUpdateRequest = Request<UserUpdateParams, unknown, UserUpdateRequestBody>;
 
+export type UserUpdateSession = {
+  userId: string;
+  sessionToken: string;
+};
+
 export interface UserUpdateResponseBody {
   username: string;
   email: string;
