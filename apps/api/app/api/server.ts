@@ -4,6 +4,7 @@ import { PORT } from "./config/consts";
 import { logger } from "./utils/logger";
 import V1Router from "./v1";
 import cookieParser from "cookie-parser";
+import { googleCallbackController } from "./v1/session/controller";
 
 const app: Express = express();
 
@@ -21,6 +22,7 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
 app.use(express.json());
 
 app.use(`/api/v1`, V1Router);
+app.get("/api/auth/callback/google", googleCallbackController);
 
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Not found" });

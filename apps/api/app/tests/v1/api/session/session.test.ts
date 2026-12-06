@@ -623,6 +623,7 @@ describe("Session API", () => {
         username: TEST_USER.username,
         email: TEST_USER.email,
         permission: ["create:session:own"],
+        username_confirmed_at: expect.stringMatching(ISO_TIMESTAMP),
         updated_at: firstBody.user.updated_at,
       });
       expect(firstBody).not.toHaveProperty("password");

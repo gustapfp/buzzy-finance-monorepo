@@ -1,0 +1,366 @@
+import { Client } from "pg";
+import { createClient } from "infra/database/database";
+import { waitForServices } from "infra/scripts/waitForServices";
+import {
+  applyMigrations,
+  cleanDatabase,
+  createUser,
+  deleteAllEmails,
+  extractSessionCookie,
+  googleCallback,
+  googleCode,
+  listEmails,
+  loginUser,
+  registerAndActivate,
+  signInWithGoogle,
+  startGoogleLogin,
+} from "../utils";
+
+const WEBAPP_URL = process.env.WEBAPP_URL ?? "";
+const loginError = (code: string) => `${WEBAPP_URL}/login?error=${code}`;
+
+const ANA = { username: "anasouza", email: "ana@test.com", password: "SecurePass!123" };
+
+let client: Client;
+
+const count = async (table: "users" | "account" | "session" | "verification") => {
+  const result = await client.query(`SELECT count(*)::int AS total FROM ${table}`);
+  return result.rows[0].total as number;
+};
+
+const counts = async () => ({
+  users: await count("users"),
+  account: await count("account"),
+  session: await count("session"),
+});
+
+const userByEmail = async (email: string) => {
+  const result = await client.query("SELECT * FROM users WHERE email = $1", [email]);
+  return result.rows[0];
+};
+
+const accountsOf = async (userId: string) => {
+  const result = await client.query(
+    "SELECT provider_id, account_id FROM account WHERE user_id = $1 ORDER BY provider_id",
+    [userId],
+  );
+  return result.rows as { provider_id: string; account_id: string }[];
+};
+
+const expectRefusal = (response: Response, code: string) => {
+  expect(response.status).toBe(302);
+  expect(response.headers.get("location")).toBe(loginError(code));
+  expect(response.headers.getSetCookie()).toEqual([]);
+};
+
+beforeAll(async () => {
+  await waitForServices();
+  client = createClient();
+  await client.connect();
+});
+
+afterAll(async () => {
+  await client.end();
+});
+
+beforeEach(async () => {
+  await cleanDatabase(client);
+  await applyMigrations();
+});
+
+describe("GET /api/v1/session/login/google", () => {
+  test("start route redirects to Google with a Lax state cookie", async () => {
+    const { response, location, state } = await startGoogleLogin();
+    const google = new URL(location);
+    const stateCookie = response.headers.getSetCookie().find((cookie) => cookie.startsWith("better-auth.state="));
+
+    expect(response.status).toBe(302);
+    expect(google.host).toBe("accounts.google.com");
+    expect(google.pathname).toBe("/o/oauth2/v2/auth");
+    expect(google.searchParams.get("client_id")).toBe("placeholder-google-client-id");
+    expect(google.searchParams.get("redirect_uri")).toBe(`${process.env.BASE_URL}/api/auth/callback/google`);
+    expect(state.length).toBeGreaterThan(0);
+    expect(stateCookie).toBeDefined();
+    expect(stateCookie?.toLowerCase()).toContain("samesite=lax");
+    expect(stateCookie?.toLowerCase()).toContain("httponly");
+    expect(await count("verification")).toBe(1);
+  });
+
+  test("start route refuses other methods with 405", async () => {
+    for (const method of ["POST", "PUT", "PATCH", "DELETE"]) {
+      const { response } = await startGoogleLogin(method);
+      expect(response.status).toBe(405);
+    }
+  });
+});
+
+describe("GET /api/auth/callback/google", () => {
+  test("a new verified email gets a user, a Google account and a session", async () => {
+    const response = await signInWithGoogle({
+      sub: "sub-ana",
+      email: "ana@test.com",
+      email_verified: true,
+      name: "Ana Souza",
+    });
+    const sessionCookie = response.headers.getSetCookie().find((cookie) => cookie.includes("session_token="));
+    const user = await userByEmail("ana@test.com");
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(sessionCookie?.toLowerCase()).toContain("samesite=strict");
+    expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
+    expect(user.username).toBe("ana");
+    expect(user.username_confirmed_at).toBeNull();
+    expect(user.email_verified).toBe(true);
+    expect(user.permission).toEqual(["create:session:own"]);
+    expect(await accountsOf(user.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
+  });
+
+  test("a new Google sign-up sends no email", async () => {
+    await deleteAllEmails();
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(await listEmails()).toEqual([]);
+  });
+
+  test("generated username follows the email rule", async () => {
+    await client.query("INSERT INTO users (username, email) VALUES ($1, $2)", ["MariaSilva", "maria@seed.test"]);
+    const fortyCharacters = "abcdefghijklmnopqrstuvwxyz0123456789abcd";
+    const cases: [string, string][] = [
+      ["Gustavo.Pereira+bank@gmail.com", "gustavopereira"],
+      ["gustavo.pereira@other.com", "gustavopereira2"],
+      ["gustavopereira@third.com", "gustavopereira3"],
+      ["maria.silva@test.com", "mariasilva2"],
+      [`${fortyCharacters}@test.com`, fortyCharacters.slice(0, 30)],
+      [`${fortyCharacters}@other.com`, `${fortyCharacters.slice(0, 29)}2`],
+      ["+bank@test.com", "user"],
+      ["joao-silva_99@test.com", "joao-silva_99"],
+    ];
+
+    for (const [index, [email, username]] of cases.entries()) {
+      const response = await signInWithGoogle({ sub: `sub-${index}`, email, email_verified: true });
+      expect(response.headers.get("location")).toBe(WEBAPP_URL);
+      expect((await userByEmail(email.toLowerCase())).username).toBe(username);
+    }
+  });
+
+  test("an active account gets Google attached and keeps its password", async () => {
+    await registerAndActivate(ANA);
+    const before = await userByEmail(ANA.email);
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ANA@test.com", email_verified: true });
+    const after = await userByEmail(ANA.email);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(extractSessionCookie(response)).toContain("better-auth.session_token=");
+    expect(after.username).toBe(before.username);
+    expect(after.username_confirmed_at).toEqual(before.username_confirmed_at);
+    expect(after.email_verified).toBe(true);
+    expect(after.permission).toEqual(before.permission);
+    expect(after.email).toBe(before.email);
+    expect(await accountsOf(before.id)).toEqual([
+      { provider_id: "credential", account_id: before.id },
+      { provider_id: "google", account_id: "sub-ana" },
+    ]);
+    expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(200);
+  });
+
+  test("an unactivated account is taken over and its password stops working", async () => {
+    await deleteAllEmails();
+    await createUser(ANA);
+    const before = await userByEmail(ANA.email);
+    expect(before.email_verified).toBe(false);
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
+    const after = await userByEmail(ANA.email);
+
+    expect(response.status).toBe(302);
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(await accountsOf(before.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
+    expect(after.email_verified).toBe(true);
+    expect(after.username_confirmed_at).toBeNull();
+    expect(after.permission).toEqual(["create:session:own"]);
+    expect(await count("session")).toBe(1);
+    expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(401);
+  });
+
+  test("a takeover whose attach fails keeps the password deleted and the retry attaches", async () => {
+    await createUser(ANA);
+    const before = await userByEmail(ANA.email);
+    await client.query(`
+      CREATE FUNCTION refuse_google_account() RETURNS trigger AS $$
+      BEGIN
+        IF NEW.provider_id = 'google' THEN
+          RAISE EXCEPTION 'forced failure';
+        END IF;
+        RETURN NEW;
+      END
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER refuse_google_account BEFORE INSERT ON account
+      FOR EACH ROW EXECUTE FUNCTION refuse_google_account();
+    `);
+
+    const failed = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
+    const afterFailure = await userByEmail(ANA.email);
+
+    expect(failed.headers.get("location")).toBe(loginError("try_again"));
+    expect(await accountsOf(before.id)).toEqual([]);
+    expect(afterFailure.email_verified).toBe(true);
+    expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(401);
+
+    await client.query("DROP TRIGGER refuse_google_account ON account");
+    const retried = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
+
+    expect(retried.headers.get("location")).toBe(WEBAPP_URL);
+    expect(await accountsOf(before.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
+  });
+
+  test("the same sub signs in again without changing the user", async () => {
+    await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+    const before = await userByEmail("ana@test.com");
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ana.new@test.com", email_verified: true });
+    const after = await userByEmail("ana@test.com");
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(extractSessionCookie(response)).toContain("better-auth.session_token=");
+    expect(after).toEqual(before);
+    expect(await userByEmail("ana.new@test.com")).toBeUndefined();
+    expect(await counts()).toEqual({ users: 1, account: 1, session: 2 });
+  });
+
+  test("an unverified unknown email is refused with email_not_verified", async () => {
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: false });
+
+    expectRefusal(response, "email_not_verified");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+
+  test("an unverified email of an active account is refused with email_not_verified", async () => {
+    await registerAndActivate(ANA);
+    const before = await counts();
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: false });
+
+    expectRefusal(response, "email_not_verified");
+    expect(await counts()).toEqual(before);
+  });
+
+  test("a return without email is refused with email_not_verified", async () => {
+    const response = await signInWithGoogle({ sub: "sub-ana", email_verified: true });
+
+    expectRefusal(response, "email_not_verified");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+
+  test("consent denied ends on access_denied", async () => {
+    const { state, cookie } = await startGoogleLogin();
+
+    const response = await googleCallback({ error: "access_denied", state }, cookie);
+
+    expectRefusal(response, "access_denied");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+
+  test("an invalid state ends on try_again", async () => {
+    const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+
+    const forgedStart = await startGoogleLogin();
+    expectRefusal(await googleCallback({ code, state: "forged-state" }, forgedStart.cookie), "try_again");
+
+    const cookielessStart = await startGoogleLogin();
+    expectRefusal(await googleCallback({ code, state: cookielessStart.state }), "try_again");
+
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+
+    const reusedStart = await startGoogleLogin();
+    const first = await googleCallback({ code, state: reusedStart.state }, reusedStart.cookie);
+    expect(first.headers.get("location")).toBe(WEBAPP_URL);
+    expectRefusal(await googleCallback({ code, state: reusedStart.state }, reusedStart.cookie), "try_again");
+    expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
+  });
+
+  test("an expired state ends on try_again", async () => {
+    const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+    const age = (seconds: number) =>
+      client.query("UPDATE verification SET created_at = timezone('utc', now()) - make_interval(secs => $1)", [
+        seconds,
+      ]);
+
+    const stale = await startGoogleLogin();
+    expect(stale.response.headers.getSetCookie().find((c) => c.startsWith("better-auth.state="))).toContain(
+      "Max-Age=300",
+    );
+    await age(301);
+    expectRefusal(await googleCallback({ code, state: stale.state }, stale.cookie), "try_again");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+
+    const fresh = await startGoogleLogin();
+    await age(290);
+    const accepted = await googleCallback({ code, state: fresh.state }, fresh.cookie);
+    expect(accepted.headers.get("location")).toBe(WEBAPP_URL);
+  });
+
+  test("a second Google identity on the same email is refused with account_conflict", async () => {
+    await signInWithGoogle({ sub: "sub-a", email: "ana@test.com", email_verified: true });
+    const user = await userByEmail("ana@test.com");
+
+    const response = await signInWithGoogle({ sub: "sub-b", email: "ana@test.com", email_verified: true });
+
+    expectRefusal(response, "account_conflict");
+    expect(await accountsOf(user.id)).toEqual([{ provider_id: "google", account_id: "sub-a" }]);
+    expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
+  });
+
+  test("two simultaneous first returns keep one user", async () => {
+    const claims = { sub: "sub-ana", email: "ana@test.com", email_verified: true };
+    const [first, second] = await Promise.all([signInWithGoogle(claims), signInWithGoogle(claims)]);
+    const locations = [first.headers.get("location"), second.headers.get("location")];
+
+    expect(await count("users")).toBe(1);
+    expect(locations).toContain(WEBAPP_URL);
+    for (const location of locations) {
+      expect([WEBAPP_URL, loginError("try_again")]).toContain(location);
+    }
+  });
+
+  test("any other failure ends on try_again", async () => {
+    const empty = await googleCallback({});
+    const { state, cookie } = await startGoogleLogin();
+    const refusedCode = await googleCallback({ code: "not-a-google-code", state }, cookie);
+
+    for (const response of [empty, refusedCode]) {
+      expectRefusal(response, "try_again");
+      expect(response.headers.get("location")).not.toContain("/api/auth/error");
+      expect(response.headers.get("location")).not.toContain("error_description");
+    }
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+
+  test("no other Better Auth route is mounted", async () => {
+    const requests: [string, string][] = [
+      ["POST", "/api/auth/sign-in/social"],
+      ["GET", "/api/auth/get-session"],
+      ["POST", "/api/auth/callback/google"],
+    ];
+
+    for (const [method, path] of requests) {
+      const response = await fetch(`${process.env.BASE_URL}${path}`, { method, redirect: "manual" });
+      expect(response.status).toBe(404);
+      expect(await response.json()).toEqual({ message: "Not found" });
+    }
+  });
+
+  test("account is unique on provider and account id", async () => {
+    const users = await client.query(
+      "INSERT INTO users (username, email) VALUES ('one', 'one@test.com'), ('two', 'two@test.com') RETURNING id",
+    );
+    const insert = "INSERT INTO account (account_id, provider_id, user_id) VALUES ('sub-x', 'google', $1)";
+    await client.query(insert, [users.rows[0].id]);
+
+    await expect(client.query(insert, [users.rows[1].id])).rejects.toMatchObject({ code: "23505" });
+  });
+});

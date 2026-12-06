@@ -84,3 +84,65 @@ WHERE
   username = $1
 RETURNING *;
 `;
+
+export const GET_GOOGLE_ACCOUNT_BY_USER_ID_STATEMENT = `
+SELECT account_id
+FROM account
+WHERE
+  user_id = $1
+  AND provider_id = 'google'
+LIMIT
+  1;
+`;
+
+export const DELETE_CREDENTIAL_ACCOUNT_STATEMENT = `
+DELETE FROM account
+WHERE
+  user_id = $1
+  AND provider_id = 'credential';
+`;
+
+export const TAKE_OVER_UNACTIVATED_USER_STATEMENT = `
+UPDATE users
+SET
+  email_verified = TRUE,
+  username_confirmed_at = NULL,
+  permission = CASE WHEN cardinality(permission) = 0 THEN $2::text[] ELSE permission END,
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND email_verified = FALSE
+RETURNING *;
+`;
+
+export const GRANT_PERMISSIONS_IF_EMPTY_STATEMENT = `
+UPDATE users
+SET
+  permission = $2::text[],
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND cardinality(permission) = 0;
+`;
+
+export const GET_OTHER_USER_WITH_USERNAME_STATEMENT = `
+SELECT id
+FROM users
+WHERE
+  LOWER(username) = LOWER($1)
+  AND id <> $2
+LIMIT
+  1;
+`;
+
+export const CONFIRM_USERNAME_STATEMENT = `
+UPDATE users
+SET
+  username = $2,
+  username_confirmed_at = timezone('utc', now()),
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND username_confirmed_at IS NULL
+RETURNING *;
+`;

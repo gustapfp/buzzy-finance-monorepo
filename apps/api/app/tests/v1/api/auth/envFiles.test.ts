@@ -12,11 +12,14 @@ const scripts = (
 
 const serverEnvFlags = (scriptName: string): string[] => {
   const script = scripts[scriptName] ?? "";
-  const match = /tsx (?:watch )?((?:--env-file[\w-]*=\S+ )+)app\/api\/server\.ts/.exec(script);
+  const match = /tsx (?:watch )?((?:--[\w-]+(?:=| )\S+ )+)app\/api\/server\.ts/.exec(script);
   if (!match?.[1]) {
     throw new Error(`no tsx command starting app/api/server.ts in the "${scriptName}" script`);
   }
-  return match[1].trim().split(/\s+/);
+  return match[1]
+    .trim()
+    .split(/\s+/)
+    .filter((flag) => flag.startsWith("--env-file"));
 };
 
 let workDir: string;
