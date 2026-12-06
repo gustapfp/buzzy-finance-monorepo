@@ -1,12 +1,9 @@
-import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
-import { join } from "node:path";
-import { promisify } from "node:util";
 import { Client } from "pg";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import {
   applyMigrations,
+  applyMigrationsBefore,
   cleanDatabase,
   extractSessionCookie,
   getCurrentUser,
@@ -15,10 +12,6 @@ import {
   registerAndActivate,
   signInWithGoogle,
 } from "../utils";
-
-const execFileAsync = promisify(execFile);
-const API_ROOT = join(__dirname, "..", "..", "..", "..", "..");
-const MIGRATIONS_DIR = join(API_ROOT, "app", "infra", "migrations");
 
 let client: Client;
 
@@ -54,12 +47,7 @@ describe("users.username_confirmed_at", () => {
   });
 
   test("the migration backfills username_confirmed_at from created_at", async () => {
-    const migrations = readdirSync(MIGRATIONS_DIR).filter((file) => file.endsWith(".ts"));
-    await execFileAsync(
-      join(API_ROOT, "node_modules", ".bin", "node-pg-migrate"),
-      ["-j", "ts", "-m", "./app/infra/migrations", "up", String(migrations.length - 1)],
-      { cwd: API_ROOT, env: { ...process.env, NODE_OPTIONS: "--import tsx" } },
-    );
+    await applyMigrationsBefore("google-sign-in");
     await client.query(
       "INSERT INTO users (username, email, created_at) VALUES ('old', 'old@test.com', '2026-01-02T03:04:05.678Z')",
     );

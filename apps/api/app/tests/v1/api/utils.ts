@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { Client } from "pg";
 import { randomUUID } from "crypto";
 import type { LoginResponseBody } from "api/v1/session/types";
@@ -12,6 +16,25 @@ const EMAIL_URL = `http://${process.env.EMAIL_HTTP_HOST}:${process.env.EMAIL_HTT
 export const cleanDatabase = async (client: Client): Promise<void> => {
   await client.query("DROP SCHEMA IF EXISTS public CASCADE;");
   await client.query("CREATE SCHEMA public;");
+};
+
+const API_ROOT = join(__dirname, "..", "..", "..", "..");
+
+export const migrationNames = (): string[] =>
+  readdirSync(join(API_ROOT, "app", "infra", "migrations"))
+    .filter((file) => file.endsWith(".ts"))
+    .sort();
+
+export const applyMigrationsBefore = async (migration: string): Promise<void> => {
+  const index = migrationNames().findIndex((name) => name.includes(migration));
+  if (index < 1) {
+    throw new Error(`migration not found or first: ${migration}`);
+  }
+  await promisify(execFile)(
+    join(API_ROOT, "node_modules", ".bin", "node-pg-migrate"),
+    ["-j", "ts", "-m", "./app/infra/migrations", "up", String(index)],
+    { cwd: API_ROOT, env: { ...process.env, NODE_OPTIONS: "--import tsx" } },
+  );
 };
 
 export const applyMigrations = async (): Promise<void> => {

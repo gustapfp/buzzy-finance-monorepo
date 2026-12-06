@@ -3,6 +3,7 @@ import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import {
   applyMigrations,
+  applyMigrationsBefore,
   cleanDatabase,
   createUser,
   deleteAllEmails,
@@ -286,9 +287,7 @@ describe("GET /api/auth/callback/google", () => {
   test("an expired state ends on try_again", async () => {
     const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
     const age = (seconds: number) =>
-      client.query("UPDATE verification SET created_at = timezone('utc', now()) - make_interval(secs => $1)", [
-        seconds,
-      ]);
+      client.query("UPDATE verification SET created_at = now() - make_interval(secs => $1)", [seconds]);
 
     const stale = await startGoogleLogin();
     expect(stale.response.headers.getSetCookie().find((c) => c.startsWith("better-auth.state="))).toContain(
@@ -362,5 +361,83 @@ describe("GET /api/auth/callback/google", () => {
     await client.query(insert, [users.rows[0].id]);
 
     await expect(client.query(insert, [users.rows[1].id])).rejects.toMatchObject({ code: "23505" });
+  });
+
+  test("a stored email in another case gets Google attached, not a second user", async () => {
+    await cleanDatabase(client);
+    await applyMigrationsBefore("lowercase-user-emails");
+    const seeded = await client.query(
+      "INSERT INTO users (username, email, email_verified, permission) VALUES ('anasouza', 'Ana@Test.com', TRUE, '{create:session:own}') RETURNING id",
+    );
+    await applyMigrations();
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(await count("users")).toBe(1);
+    expect((await userByEmail("ana@test.com")).username).toBe("anasouza");
+    expect(await accountsOf(seeded.rows[0].id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
+  });
+
+  test("users email is unique whatever its case", async () => {
+    await client.query("INSERT INTO users (username, email) VALUES ('one', 'one@test.com')");
+
+    await expect(
+      client.query("INSERT INTO users (username, email) VALUES ('two', 'ONE@test.com')"),
+    ).rejects.toMatchObject({ code: "23505" });
+  });
+
+  test("a takeover whose user update fails changes nothing", async () => {
+    await createUser(ANA);
+    const before = await userByEmail(ANA.email);
+    await client.query(`
+      CREATE FUNCTION refuse_user_update() RETURNS trigger AS $$
+      BEGIN
+        RAISE EXCEPTION 'forced failure';
+      END
+      $$ LANGUAGE plpgsql;
+      CREATE TRIGGER refuse_user_update BEFORE UPDATE ON users
+      FOR EACH ROW EXECUTE FUNCTION refuse_user_update();
+    `);
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
+    await client.query("DROP TRIGGER refuse_user_update ON users");
+    const after = await userByEmail(ANA.email);
+
+    expectRefusal(response, "try_again");
+    expect(await accountsOf(before.id)).toEqual([{ provider_id: "credential", account_id: before.id }]);
+    expect(after).toEqual(before);
+    expect(await count("session")).toBe(0);
+  });
+
+  test("an active account with no permission gets the session permission on attach", async () => {
+    await registerAndActivate(ANA);
+    await client.query("UPDATE users SET permission = '{}' WHERE email = $1", [ANA.email]);
+
+    const response = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect((await userByEmail(ANA.email)).permission).toEqual(["create:session:own"]);
+  });
+
+  test("callback path variants and HEAD answer 404", async () => {
+    const { state, cookie } = await startGoogleLogin();
+    const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+    const query = new URLSearchParams({ code, state }).toString();
+    const requests: [string, string][] = [
+      ["GET", "/api/auth/callback/Google"],
+      ["GET", "/api/auth/callback/google/"],
+      ["HEAD", "/api/auth/callback/google"],
+    ];
+
+    for (const [method, path] of requests) {
+      const response = await fetch(`${process.env.BASE_URL}${path}?${query}`, {
+        method,
+        redirect: "manual",
+        headers: { Cookie: cookie },
+      });
+      expect(response.status).toBe(404);
+    }
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
   });
 });

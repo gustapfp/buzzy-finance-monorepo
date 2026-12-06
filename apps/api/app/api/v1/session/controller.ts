@@ -1,7 +1,8 @@
 import sessionModel from "./model";
 import { handleUnexpectedError } from "../utils";
 import { GoogleRedirect, LoginRequest, LoginResponse } from "./types";
-import { Request, Response } from "express";
+import { NextFunction, Request, Response } from "express";
+import { GOOGLE_CALLBACK_PATH } from "./consts";
 
 export const loginController = async (request: LoginRequest, response: LoginResponse) => {
   try {
@@ -36,7 +37,10 @@ export const googleLoginController = async (request: Request, response: Response
   }
 };
 
-export const googleCallbackController = async (request: Request, response: Response) => {
+export const googleCallbackController = async (request: Request, response: Response, next: NextFunction) => {
+  if (request.method !== "GET" || request.path !== GOOGLE_CALLBACK_PATH) {
+    return next();
+  }
   try {
     return sendGoogleRedirect(response, await sessionModel.finishGoogleLogin(request));
   } catch (err) {
