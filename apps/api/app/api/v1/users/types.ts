@@ -6,6 +6,8 @@ export interface User {
   username: string;
   email: string;
   permission: Permission[];
+  email_verified: boolean;
+  username_confirmed_at: Date | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -76,7 +78,25 @@ export interface UserGetCurrentResponseBody {
     username: string;
     email: string;
     permission: Permission[];
+    username_confirmed_at: string | null;
     updated_at: string;
   };
 }
 export type UserGetCurrentResponse = Response<UserGetCurrentResponseBody>;
+
+// --- PATCH current session user: confirm the username ---
+export type UserConfirmUsernameRequestBody = {
+  username?: unknown;
+};
+export type UserConfirmUsernameRequest = Request<Record<string, never>, unknown, UserConfirmUsernameRequestBody>;
+
+export interface UserConfirmUsernameResponseBody {
+  username: string;
+  email: string;
+  permission: Permission[];
+  username_confirmed_at: string | null;
+  updated_at: string;
+}
+export type UserConfirmUsernameResponse = Response<UserConfirmUsernameResponseBody>;
+
+export type GoogleAttachOutcome = "ready" | "account_conflict";

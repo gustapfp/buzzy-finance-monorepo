@@ -1,3 +1,7 @@
+import { execFile } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { join } from "node:path";
+import { promisify } from "node:util";
 import { Client } from "pg";
 import { randomUUID } from "crypto";
 import type { LoginResponseBody } from "api/v1/session/types";
@@ -6,10 +10,31 @@ const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
 const USERS_ENDPOINT_URL = `${process.env.BASE_URL}/api/v1/user`;
 const SESSION_ENDPOINT_URL = `${process.env.BASE_URL}/api/v1/session`;
 
+const GOOGLE_START_URL = `${process.env.BASE_URL}/api/v1/session/login/google`;
+const GOOGLE_CALLBACK_URL = `${process.env.BASE_URL}/api/auth/callback/google`;
 const EMAIL_URL = `http://${process.env.EMAIL_HTTP_HOST}:${process.env.EMAIL_HTTP_PORT}`;
 export const cleanDatabase = async (client: Client): Promise<void> => {
   await client.query("DROP SCHEMA IF EXISTS public CASCADE;");
   await client.query("CREATE SCHEMA public;");
+};
+
+const API_ROOT = join(__dirname, "..", "..", "..", "..");
+
+export const migrationNames = (): string[] =>
+  readdirSync(join(API_ROOT, "app", "infra", "migrations"))
+    .filter((file) => file.endsWith(".ts"))
+    .sort();
+
+export const applyMigrationsBefore = async (migration: string): Promise<void> => {
+  const index = migrationNames().findIndex((name) => name.includes(migration));
+  if (index < 1) {
+    throw new Error(`migration not found or first: ${migration}`);
+  }
+  await promisify(execFile)(
+    join(API_ROOT, "node_modules", ".bin", "node-pg-migrate"),
+    ["-j", "ts", "-m", "./app/infra/migrations", "up", String(index)],
+    { cwd: API_ROOT, env: { ...process.env, NODE_OPTIONS: "--import tsx" } },
+  );
 };
 
 export const applyMigrations = async (): Promise<void> => {
@@ -183,4 +208,51 @@ export const getLastEmail = async () => {
 
   lastEmailItem.text = emailTextBody;
   return lastEmailItem;
+};
+
+export type GoogleClaims = {
+  sub?: string;
+  email?: string;
+  email_verified?: boolean;
+  name?: string;
+};
+
+export const googleCode = (claims: GoogleClaims): string => Buffer.from(JSON.stringify(claims)).toString("base64url");
+
+const cookieHeader = (response: Response): string =>
+  response.headers
+    .getSetCookie()
+    .map((cookie) => cookie.split(";")[0] ?? "")
+    .join("; ");
+
+export const startGoogleLogin = async (method = "GET") => {
+  const response = await fetch(GOOGLE_START_URL, { method, redirect: "manual" });
+  const location = response.headers.get("location") ?? "";
+  const state = location.startsWith("https://") ? (new URL(location).searchParams.get("state") ?? "") : "";
+  return { response, location, state, cookie: cookieHeader(response) };
+};
+
+export const googleCallback = async (query: Record<string, string>, cookie?: string, method = "GET") => {
+  const search = new URLSearchParams(query).toString();
+  return await fetch(`${GOOGLE_CALLBACK_URL}${search ? `?${search}` : ""}`, {
+    method,
+    redirect: "manual",
+    headers: cookie ? { Cookie: cookie } : {},
+  });
+};
+
+export const signInWithGoogle = async (claims: GoogleClaims) => {
+  const start = await startGoogleLogin();
+  return await googleCallback({ code: googleCode(claims), state: start.state }, start.cookie);
+};
+
+export const confirmUsername = async (body: unknown, cookie?: string) => {
+  return await fetch(USERS_ENDPOINT_URL, {
+    method: "PATCH",
+    headers: {
+      "Content-Type": "application/json",
+      ...(cookie ? { Cookie: cookie } : {}),
+    },
+    body: JSON.stringify(body),
+  });
 };

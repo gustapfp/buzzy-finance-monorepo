@@ -2,21 +2,46 @@ import { DB, DB_POOL } from "infra/database/database";
 import { mailManager } from "infra/email/mailManager";
 import { PERMISSIONS } from "infra/auth/authorization";
 import { SET_USER_PERMISSIONS_STATEMENT } from "api/v1/users/consts";
+import userModel from "api/v1/users/model";
+import { generateUsername } from "api/v1/users/helpers";
 import type { IncomingHttpHeaders } from "http";
 import type { Response } from "express";
 
+type HookContext = { path?: string; params?: Record<string, string | undefined> } | null | undefined;
+
+const isGoogleCallback = (ctx: HookContext) =>
+  typeof ctx?.path === "string" && ctx.path.startsWith("/callback") && ctx.params?.id === "google";
+
 const createAuth = async () => {
   const { betterAuth } = await import("better-auth");
+  const { APIError } = await import("better-auth/api");
   const secret = process.env.BETTER_AUTH_SECRET;
   const baseURL = process.env.BASE_URL;
   if (!secret || !baseURL) {
     throw new Error("BETTER_AUTH_SECRET and BASE_URL are required");
   }
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!googleClientId || !googleClientSecret) {
+    throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are required");
+  }
+
+  const webappURL = process.env.WEBAPP_URL ?? baseURL;
 
   return betterAuth({
     secret,
     baseURL,
     database: DB_POOL,
+    trustedOrigins: [webappURL],
+    onAPIError: {
+      errorURL: `${webappURL}/login`,
+    },
+    socialProviders: {
+      google: {
+        clientId: googleClientId,
+        clientSecret: googleClientSecret,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,
@@ -50,6 +75,14 @@ const createAuth = async () => {
         createdAt: "created_at",
         updatedAt: "updated_at",
       },
+      additionalFields: {
+        usernameConfirmedAt: {
+          type: "date",
+          required: false,
+          input: false,
+          fieldName: "username_confirmed_at",
+        },
+      },
     },
     session: {
       expiresIn: 2592000,
@@ -65,6 +98,9 @@ const createAuth = async () => {
       },
     },
     account: {
+      accountLinking: {
+        requireLocalEmailVerified: false,
+      },
       modelName: "account",
       fields: {
         accountId: "account_id",
@@ -93,6 +129,49 @@ const createAuth = async () => {
       },
       defaultCookieAttributes: {
         sameSite: "strict",
+      },
+      cookies: {
+        state: {
+          attributes: {
+            sameSite: "lax",
+          },
+        },
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: async (user, ctx) => {
+            if (!isGoogleCallback(ctx)) {
+              return;
+            }
+            if (user.emailVerified !== true) {
+              throw new APIError("FORBIDDEN", { code: "email_not_verified", message: "Google email is not verified" });
+            }
+            return { data: { name: await generateUsername(user.email), usernameConfirmedAt: null } };
+          },
+          after: async (user, ctx) => {
+            if (isGoogleCallback(ctx)) {
+              await userModel.grantSignedInPermissions(user.id);
+            }
+          },
+        },
+      },
+      account: {
+        create: {
+          before: async (account) => {
+            if (account.providerId !== "google") {
+              return;
+            }
+            const outcome = await userModel.prepareGoogleAttach(account.userId, account.accountId);
+            if (outcome === "account_conflict") {
+              throw new APIError("CONFLICT", {
+                code: "account_conflict",
+                message: "This account already has another Google identity",
+              });
+            }
+          },
+        },
       },
     },
   });
