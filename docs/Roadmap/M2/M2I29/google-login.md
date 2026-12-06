@@ -3,8 +3,8 @@
 |                    |                                                                                                                                                                                       |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | **Status**         | confirmed by Gustavo (owner and sole developer), 2026-12-05, in the discovery session that produced this document. It replaces `social-login.md` in this folder, confirmed 2026-09-27 |
-| **Ready to plan?** | 3 slices: GoogleProvider and UsernameConfirmation clear with 1 default taken each; GoogleReturn blocked by [O1](#open), a one-afternoon spike on how its tests reach the callback     |
-| **Blocks go-live** | [O2](#open): the web screens, designed by Gustavo. [O3](#open): `PUT /api/v1/user/:username` checks no session, which defeats D2                                                      |
+| **Ready to plan?** | 3 slices, all clear: GoogleProvider and UsernameConfirmation with 1 default taken each; GoogleReturn since the [O1](#open) spike answered yes on 2026-12-05                           |
+| **Blocks go-live** | [O2](#open): the web screens, designed by Gustavo. [O4](#open): `PUT /api/v1/user/:username` changes an email and keeps it verified, which defeats D1                                 |
 | **Review**         | When the web screens of O2 ship — Gustavo (owner) signs in once with a new Google account and once with an email that already has a password account                                  |
 
 **How to read.** From Summary to Open is the design to align on. Slices cuts the work: one section per slice, with its rules, its contract and the data that matters. The spec of each feature starts from its slice and details the rest against the code.
@@ -68,7 +68,7 @@ Today a person can only get an account with a password, and only through the API
 | The Google photo in `users.image`                                                | Not shown anywhere                                                                          |
 | Setting a password on a Google-only account                                      | `PUT /api/v1/user/:username` still updates a password only on a `credential` account        |
 
-**Unchanged** (so nobody hunts): `POST /api/v1/user`, `PATCH` and `POST /api/v1/user/activate`, `POST /api/v1/session/login`, `DELETE /api/v1/session/logout`. `PUT /api/v1/user/:username` is unchanged by this round, but go-live waits on [O3](#open). The session cookie name, its 30-day slide and `SameSite=Strict`. `users.username` and `users.email` stay required and unique. The activation link `WEBAPP_URL/register/activate?token=…`.
+**Unchanged** (so nobody hunts): `POST /api/v1/user`, `PATCH` and `POST /api/v1/user/activate`, `POST /api/v1/session/login`, `DELETE /api/v1/session/logout`. `PUT /api/v1/user/:username` is unchanged by this round; it requires the owner's session since [O3](#open), and go-live waits on [O4](#open). The session cookie name, its 30-day slide and `SameSite=Strict`. `users.username` and `users.email` stay required and unique. The activation link `WEBAPP_URL/register/activate?token=…`.
 
 ## How it works
 
@@ -167,6 +167,8 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 
 **Careful.** Better Auth refuses this attach by default. Simply turning that refusal off keeps the password, which is the hole this rule closes. Emptying the password column is not enough: `PUT /api/v1/user/:username` writes a password onto any existing `credential` row.
 
+**Amended 2026-12-05 by Gustavo (owner), while planning GoogleReturn.** Better Auth attaches an account outside any transaction, so "together or not at all" cannot hold for the attach itself. The password delete, the verified email and the unconfirmed username commit together in one transaction first; the attach follows. If the attach then fails, the password is already gone and the owner's next Google return attaches by D1. The order never leaves the password beside the Google identity. Plan: [google-return.task.md](google-return.task.md).
+
 ### D3 — New person gets a generated username
 
 **Rule.** A verified email unknown to `users` creates the `users` row in the callback, with `permission` `["create:session:own"]` and `email_verified` true. The username is the email's local part, cut at the first `+`, with every `.` removed, in lower case, and shortened so that it and any suffix fit the 30 characters of `users.username`. One taken, compared case-insensitively as `POST /api/v1/user` does, gets the first free number appended: `gustavopereira`, then `gustavopereira2`. It is stored as unconfirmed.
@@ -178,6 +180,8 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 ### D4 — A refusal writes nothing
 
 **Rule.** A return with no email, with `email_verified` false, with consent denied, or with an invalid state writes nothing on `users`, `account` or `session`. The browser lands on `WEBAPP_URL/login`, with an error code the screen can show.
+
+**Codes (decided 2026-12-05 by Gustavo, owner).** The screen gets exactly one of `access_denied` (consent denied), `email_not_verified` (no email, or not verified), `account_conflict` (the row already holds another Google `sub`, D7) and `try_again` (everything else, a state problem or a lost race included), never the library's own codes.
 
 **Consequence.** No refusal reaches the library's own error page: the library's general error address points at `WEBAPP_URL/login` too, because a missing state never reaches the per-trip one.
 
@@ -211,18 +215,19 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 
 What needs somebody before this can ship. Defaults taken are in their slices.
 
-| Item                                                                                                                                                           | Where it stands                                      | Blocks                                                   | Where                         |
-| -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------- | ----------------------------- |
-| O1 — How the API test suite drives a Google return without calling Google                                                                                      | spike, by Gustavo (owner)                            | the spec of GoogleReturn                                 | [GoogleReturn](#googlereturn) |
-| O2 — Web screens: the Google button, the username confirmation, the landing after a refusal                                                                    | needs design, by Gustavo (owner)                     | go-live of Google login for people; no slice's spec here | [Scope](#scope)               |
-| O3 — `PUT /api/v1/user/:username` changes any user's email, username or password without a session. It predates this design and also exposes password accounts | pending with Gustavo (owner): fix it as its own item | go-live of GoogleReturn, whose D2 depends on it          | [GoogleReturn](#googlereturn) |
+| Item                                                                                                                                                                                                                                                                                                                    | Where it stands                                                                                                              | Blocks                                                   | Where                              |
+| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------- | ---------------------------------- |
+| O1 — How the API test suite drives a Google return without calling Google                                                                                                                                                                                                                                               | answered 2026-12-05: a test-only fake of the token endpoint, preloaded into the API process                                  | nothing                                                  | [GoogleReturn](#googlereturn)      |
+| O2 — Web screens: the Google button, the username confirmation, the landing after a refusal                                                                                                                                                                                                                             | needs design, by Gustavo (owner)                                                                                             | go-live of Google login for people; no slice's spec here | [Scope](#scope)                    |
+| O3 — `PUT /api/v1/user/:username` changes any user's email, username or password without a session. It predates this design and also exposes password accounts                                                                                                                                                          | resolved 2026-12-05 by gustapfp/buzzy-finance-monorepo#1 (`0cf9ec0`): 401 without a session, 403 for another user's username | nothing                                                  | [GoogleReturn](#googlereturn)      |
+| O4 — `PUT /api/v1/user/:username` changes `users.email` and leaves `email_verified` true (`UPDATE_USER_STATEMENT`). Someone sets an address they do not own, and D1 attaches the real owner's Google return to their row. Fix: an email change resets `email_verified` and sends the activation link to the new address | decided 2026-12-05 by Gustavo (owner): fix it as its own item and pull request, outside this round                           | go-live of GoogleReturn, whose D1 depends on it          | [D1](#d1--verified-email-attaches) |
 
 ## Slices
 
 | Slice                                         | Delivers                                                                        | Status                  |
 | --------------------------------------------- | ------------------------------------------------------------------------------- | ----------------------- |
 | [GoogleProvider](#googleprovider)             | A Google client per environment and the two secrets the API reads               | clear — 1 default taken |
-| [GoogleReturn](#googlereturn)                 | The start route and the callback: sign in, attach, take over, create, or refuse | blocked by O1           |
+| [GoogleReturn](#googlereturn)                 | The start route and the callback: sign in, attach, take over, create, or refuse | clear                   |
 | [UsernameConfirmation](#usernameconfirmation) | The person keeps or changes the generated username, once                        | clear — 1 default taken |
 
 **Order:** GoogleProvider → GoogleReturn → UsernameConfirmation. The O1 spike runs alongside GoogleProvider. Until O2 ships, the routes are live in production but nothing links to them, which may be released.
@@ -259,7 +264,7 @@ What needs somebody before this can ship. Defaults taken are in their slices.
 ### GoogleReturn
 
 > **Delivers:** the start route and the callback, with each outcome of a Google return.
-> **Status:** blocked by O1 · **Applies:** D1 (Verified email attaches), D2 (Google takes over an unactivated account), D3 (New person gets a generated username), D4 (A refusal writes nothing), D5 (Fixed paths), D6 (State cookie is Lax), D7 (Google `sub` is the identity) · **Depends on:** GoogleProvider
+> **Status:** clear (O1 answered) · **Applies:** D1 (Verified email attaches), D2 (Google takes over an unactivated account), D3 (New person gets a generated username), D4 (A refusal writes nothing), D5 (Fixed paths), D6 (State cookie is Lax), D7 (Google `sub` is the identity) · **Depends on:** GoogleProvider
 
 **Behaviour**
 
@@ -327,6 +332,15 @@ sequenceDiagram
   - If not, the suite tests the four outcomes below the callback, and the real trip is only checked by hand at the review.
 - It stops after one afternoon, or once one of the two answers is written here.
 
+**Spike O1 — answer (2026-12-05): yes, the suite tests the real callback.** No compose service is needed.
+
+- In the callback, the only call that leaves the API is the code exchange: a `POST` to `https://oauth2.googleapis.com/token`. It goes through `betterFetch`, which reads `globalThis.fetch` on every call (`@better-fetch/fetch` `getFetch`). The ID token in the answer is decoded, not signature-checked (`google.mjs` `getUserInfo` uses `decodeJwt`), as OpenID Connect allows for a token received directly from Google. Google's keys address is read only by ID-token sign-in, which this design leaves out.
+- So the fake is a preload module that only the `test` and `watch` scripts load into the API process (`tsx … --import <fake> app/api/server.ts`). It answers that one address and passes every other request to the real `fetch`. `dev` and `start` never load it.
+- The test picks the Google claims (`sub`, `email`, `email_verified`) by sending them as the authorization code, base64url JSON; the fake turns the code into the ID token. The fake keeps no state, so tests stay independent.
+- The test drives the start route, reads `state` from the `Location` to Google and the state cookie, then calls `/api/auth/callback/google?code=…&state=…` with that cookie. Consent denied is `?error=access_denied&state=…`.
+- Proved with a throwaway script on Better Auth 1.7.6 and the dev Postgres: start 200, callback 302 to the callback URL with the session cookie, one `account` row with `provider_id` `google`, one `session` row, and a forged `state` refused with `state_mismatch`. It also showed D3's "Careful": Google's display name landed in `users.username`.
+- What the suite cannot check: the real Google consent screen and the redirect URI registered in the Cloud Console. The review in the header covers both.
+
 ---
 
 ### UsernameConfirmation
@@ -350,7 +364,7 @@ sequenceDiagram
 
 **Alternatives considered**
 
-- `PATCH /api/v1/user/:username` — loses: the session already names the user, and a username in the path invites copying `PUT /api/v1/user/:username`, which checks no session ([O3](#open)).
+- `PATCH /api/v1/user/:username` — loses: the session already names the user, and a username in the path invites copying `PUT /api/v1/user/:username`, which checked no session until [O3](#open) was fixed.
 
 **Open — defaults taken**
 
