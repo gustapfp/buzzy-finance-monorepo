@@ -12,11 +12,22 @@ const createAuth = async () => {
   if (!secret || !baseURL) {
     throw new Error("BETTER_AUTH_SECRET and BASE_URL are required");
   }
+  const googleClientId = process.env.GOOGLE_CLIENT_ID;
+  const googleClientSecret = process.env.GOOGLE_CLIENT_SECRET;
+  if (!googleClientId || !googleClientSecret) {
+    throw new Error("GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET are required");
+  }
 
   return betterAuth({
     secret,
     baseURL,
     database: DB_POOL,
+    socialProviders: {
+      google: {
+        clientId: googleClientId,
+        clientSecret: googleClientSecret,
+      },
+    },
     emailAndPassword: {
       enabled: true,
       autoSignIn: false,

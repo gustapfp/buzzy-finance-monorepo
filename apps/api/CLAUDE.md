@@ -84,13 +84,17 @@ Coding conventions that only matter for certain files live in `.claude/rules/api
 - `.env.development` is committed on purpose: it holds local-only values (Docker
   Postgres, MailCatcher, a dev-only auth secret) so CI and a fresh clone run
   without any secret. Never put a real secret in it.
+- `.env.development.local` (gitignored, optional) holds real dev values that must
+  not be committed, such as the Google OAuth client. Only `pnpm dev` reads it, after
+  `.env.development`, so its values win; `pnpm test` and `pnpm watch` never read it.
 - Production values live only in `infra/prod/.env` on the VPS (template:
   `infra/prod/.env.example`); `infra/prod/compose.yaml` maps them into the container.
 - Keys in use: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`,
   `POSTGRES_PASSWORD`, `POSTGRES_SSL` (set `false` when Postgres is on the same
   private network), `DATABASE_URL`, `NODE_ENV`, `BASE_URL`, `WEBAPP_URL`,
-  `BETTER_AUTH_SECRET`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`,
-  `EMAIL_SENDER`, `LOG_LEVEL`. Tests also read `APP_SECRET`, `EMAIL_HTTP_HOST`,
+  `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the Google
+  OAuth client; redirect URI `{BASE_URL}/api/auth/callback/google`), `SMTP_HOST`,
+  `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_SENDER`, `LOG_LEVEL`. Tests also read `APP_SECRET`, `EMAIL_HTTP_HOST`,
   `EMAIL_HTTP_PORT`.
 - If port 5432 is taken locally, export `POSTGRES_PORT` and a matching
   `DATABASE_URL`; exported values win over the env file.
