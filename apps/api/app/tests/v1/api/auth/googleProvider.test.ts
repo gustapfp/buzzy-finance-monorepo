@@ -53,27 +53,37 @@ describe("Google provider", () => {
     expect(parsed.searchParams.get("client_id")).toBe("placeholder-google-client-id");
     expect(parsed.searchParams.get("redirect_uri")).toBe("http://localhost:8080/api/auth/callback/google");
     expect((parsed.searchParams.get("scope") ?? "").split(" ").sort()).toEqual(["email", "openid", "profile"]);
+    expect(parsed.searchParams.has("prompt")).toBe(false);
+    expect(parsed.searchParams.has("access_type")).toBe(false);
   });
 
   test("rejects when GOOGLE_CLIENT_SECRET is empty", async () => {
-    const result = await runProbe<{ ok: boolean; error?: string }>("buildAuth", { GOOGLE_CLIENT_SECRET: "" });
+    const result = await runProbe<{ ok: boolean; isError?: boolean; error?: string }>("buildAuth", {
+      GOOGLE_CLIENT_SECRET: "",
+    });
 
     expect(result.ok).toBe(false);
+    expect(result.isError).toBe(true);
     expect(result.error).toContain("GOOGLE_CLIENT_ID");
     expect(result.error).toContain("GOOGLE_CLIENT_SECRET");
   });
 
   test("rejects when GOOGLE_CLIENT_ID is unset", async () => {
-    const result = await runProbe<{ ok: boolean; error?: string }>("buildAuth", { GOOGLE_CLIENT_ID: undefined });
+    const result = await runProbe<{ ok: boolean; isError?: boolean; error?: string }>("buildAuth", {
+      GOOGLE_CLIENT_ID: undefined,
+    });
 
     expect(result.ok).toBe(false);
+    expect(result.isError).toBe(true);
     expect(result.error).toContain("GOOGLE_CLIENT_ID");
     expect(result.error).toContain("GOOGLE_CLIENT_SECRET");
   });
 
   test("answers 500 on login when a Google value is missing", async () => {
-    const result = await runProbe<{ status: number }>("login", { GOOGLE_CLIENT_ID: undefined });
+    const missing = await runProbe<{ status: number }>("login", { GOOGLE_CLIENT_ID: undefined });
+    const configured = await runProbe<{ status: number }>("login");
 
-    expect(result.status).toBe(500);
+    expect(missing.status).toBe(500);
+    expect(configured.status).toBe(401);
   });
 });

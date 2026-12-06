@@ -1,9 +1,9 @@
 // Runs under tsx in a child process: Jest here cannot load Better Auth, which is ESM only.
-import type { Request, Response } from "express";
+import express from "express";
+import type { AddressInfo } from "node:net";
 import { getAuth } from "api/utils/auth";
-import { loginController } from "api/v1/session/controller";
+import V1Router from "api/v1";
 import { DB_POOL } from "infra/database/database";
-import type { LoginRequest } from "api/v1/session/types";
 
 const PROBE_PREFIX = "PROBE:";
 
@@ -22,27 +22,29 @@ const buildAuth = async () => {
     await getAuth();
     return { ok: true };
   } catch (err) {
-    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    return { ok: false, isError: err instanceof Error, error: err instanceof Error ? err.message : String(err) };
   }
 };
 
+// The suite's shared server always has both Google values, so this serves the real /api/v1 router
+// from this process, whose environment the test controls, on a free port.
 const login = async () => {
-  let statusCode = 0;
-  const response = {
-    status(code: number) {
-      statusCode = code;
-      return this;
-    },
-    json() {
-      return this;
-    },
-  } as unknown as Response;
-  const request = {
-    body: { email: "probe@test.com", password: "Probe!12345" },
-    headers: {},
-  } as unknown as Request;
-  await loginController(request as LoginRequest, response);
-  return { status: statusCode };
+  const app = express();
+  app.use(express.json());
+  app.use("/api/v1", V1Router);
+  const server = app.listen(0);
+  await new Promise<void>((resolve) => server.once("listening", () => resolve()));
+  try {
+    const { port } = server.address() as AddressInfo;
+    const response = await fetch(`http://localhost:${port}/api/v1/session/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "probe@test.com", password: "Probe!12345" }),
+    });
+    return { status: response.status };
+  } finally {
+    server.close();
+  }
 };
 
 const modes: Record<string, () => Promise<unknown>> = { signIn, buildAuth, login };
