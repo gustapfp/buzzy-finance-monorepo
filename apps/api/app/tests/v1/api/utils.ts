@@ -218,9 +218,9 @@ export type GoogleClaims = {
 };
 
 export const googleCode = (claims: GoogleClaims, codeChallenge?: string): string =>
-  Buffer.from(JSON.stringify(codeChallenge === undefined ? claims : { ...claims, code_challenge: codeChallenge })).toString(
-    "base64url",
-  );
+  Buffer.from(
+    JSON.stringify(codeChallenge === undefined ? claims : { ...claims, code_challenge: codeChallenge }),
+  ).toString("base64url");
 
 const cookieHeader = (response: Response): string =>
   response.headers

@@ -159,6 +159,72 @@ describe("PKCE on the Google trip", () => {
   });
 });
 
+describe("Google tokens are not stored", () => {
+  const ANA_CLAIMS = { sub: "sub-ana", email: ANA.email, email_verified: true };
+  const NO_TOKENS = { access_token: null, refresh_token: null, id_token: null };
+
+  const accountRow = async (providerId: string, email = ANA.email) => {
+    const result = await client.query(
+      "SELECT account.* FROM account JOIN users ON users.id = account.user_id WHERE users.email = $1 AND provider_id = $2",
+      [email, providerId],
+    );
+    return result.rows[0];
+  };
+
+  const tokensOf = (row: Record<string, unknown>) => ({
+    access_token: row.access_token,
+    refresh_token: row.refresh_token,
+    id_token: row.id_token,
+  });
+
+  test("a new Google sign-in stores no token", async () => {
+    const response = await signInWithGoogle(ANA_CLAIMS);
+    const row = await accountRow("google");
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(row.account_id).toBe("sub-ana");
+    expect(tokensOf(row)).toEqual(NO_TOKENS);
+    const stored = JSON.stringify(row);
+    expect(stored).not.toContain("fake-access-token");
+    expect(stored).not.toContain("eyJ");
+  });
+
+  test("a repeat sign-in clears tokens stored in plain text", async () => {
+    await signInWithGoogle(ANA_CLAIMS);
+    await client.query(
+      "UPDATE account SET access_token = 'plain-access', refresh_token = 'plain-refresh', id_token = 'plain-id' WHERE provider_id = 'google'",
+    );
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
+  });
+
+  test("attaching Google to a password account stores no token and keeps the password", async () => {
+    await registerAndActivate(ANA);
+    const credentialBefore = await accountRow("credential");
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+    const credentialAfter = await accountRow("credential");
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
+    expect(credentialAfter.password).toBe(credentialBefore.password);
+    expect(tokensOf(credentialAfter)).toEqual(NO_TOKENS);
+    expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(200);
+  });
+
+  test("taking over an unactivated account stores no token", async () => {
+    await createUser(ANA);
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
+  });
+});
+
 describe("GET /api/auth/callback/google", () => {
   test("a new verified email gets a user, a Google account and a session", async () => {
     const response = await signInWithGoogle({

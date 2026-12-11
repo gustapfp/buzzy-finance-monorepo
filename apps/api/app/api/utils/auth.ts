@@ -9,6 +9,10 @@ import type { Response } from "express";
 
 type HookContext = { path?: string; params?: Record<string, string | undefined> } | null | undefined;
 
+// D9 (docs/Roadmap/M2/M2I29/google-login.md): nothing reads a provider's tokens after sign-in, so none is stored. Every account write sets all three
+// to NULL, including a repeat sign-in, whose write leaves out a refresh token Google did not send.
+const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: null };
+
 const isGoogleCallback = (ctx: HookContext) =>
   typeof ctx?.path === "string" && ctx.path.startsWith("/callback") && ctx.params?.id === "google";
 
@@ -161,7 +165,7 @@ const createAuth = async () => {
         create: {
           before: async (account) => {
             if (account.providerId !== "google") {
-              return;
+              return { data: NO_PROVIDER_TOKENS };
             }
             const outcome = await userModel.prepareGoogleAttach(account.userId, account.accountId);
             if (outcome === "account_conflict") {
@@ -170,7 +174,11 @@ const createAuth = async () => {
                 message: "This account already has another Google identity",
               });
             }
+            return { data: NO_PROVIDER_TOKENS };
           },
+        },
+        update: {
+          before: async () => ({ data: NO_PROVIDER_TOKENS }),
         },
       },
     },
