@@ -152,6 +152,8 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 | D5  | Fixed paths                              | GoogleProvider, GoogleReturn       |
 | D6  | State cookie is Lax                      | GoogleReturn                       |
 | D7  | Google `sub` is the identity             | GoogleReturn                       |
+| D8  | PKCE is proven by the suite              | GoogleReturn                       |
+| D9  | No provider token is stored              | GoogleReturn                       |
 
 ### D1 — Verified email attaches
 
@@ -210,6 +212,26 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 **Consequence.** A person who changes their Google email still lands on their own row. `users.email` is not updated from Google. A recycled Google address, a new `sub` on an old email, does not open the old owner's account.
 
 **Careful.** The library matches an existing link on provider and `sub` together, and would add a second Google row for the same email. The new unique constraint does not stop that; the refusal is this design's own.
+
+### D8 — PKCE is proven by the suite
+
+Added 2026-12-11 after the review of gustapfp/buzzy-finance-monorepo#2. Plan: [pkce-token-storage.task.md](pkce-token-storage.task.md).
+
+**Rule.** Every Google trip uses PKCE with `S256`. Better Auth does the work. The start URL carries `code_challenge`, the verifier stays in the state's `verification` row, and the code exchange sends `code_verifier`. The API suite fails if any of the three is missing. Like Google, the test fake refuses a code bound to a challenge unless `code_verifier` hashes to it, and `signInWithGoogle` binds every code to its own start. So each sign-in test also proves PKCE. A mismatch ends on `try_again` (D4).
+
+**Consequence.** A library upgrade or a config change that drops PKCE fails the suite. Without `code_verifier`, 24 tests fail (checked 2026-12-11 by removing `code_verifier` from the installed library).
+
+**Careful.** The library only adds `code_verifier` when it has one (`@better-auth/core` `validate-authorization-code.mjs`), so nothing at runtime would notice a missing verifier. Only the suite does.
+
+### D9 — No provider token is stored
+
+Added 2026-12-11. Plan: [pkce-token-storage.task.md](pkce-token-storage.task.md).
+
+**Rule.** `account.access_token`, `refresh_token` and `id_token` are always `NULL`. Two hooks in `apps/api/app/api/utils/auth.ts`, `databaseHooks.account.create.before` and `update.before`, write `NULL` to all three on every account write. Nothing in Buzzy reads them after sign-in.
+
+**Consequence.** A database dump or backup holds no Google bearer token and no ID token (email, name, picture). Rows stored before this change hold plain tokens, and they are cleared at that person's next Google sign-in. Production has no such rows: the deploy job never ran before this change, so no migration.
+
+**Alternative.** `account.encryptOAuthTokens: true` was rejected. In Better Auth 1.7.6 it encrypts `access_token` and `refresh_token` only, and stores `id_token` in plain text. It also keeps data nobody reads, and ties every stored token to `BETTER_AUTH_SECRET` rotation. A feature that later calls Google APIs on the person's behalf turns it on and drops these hooks.
 
 ## Open
 
@@ -286,10 +308,11 @@ What needs somebody before this can ship. Defaults taken are in their slices.
 
 **Data**
 
-| Field or constraint                            | What it means                                                                                                |
-| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
-| `users.username_confirmed_at`                  | Null means a generated username nobody confirmed yet. Existing rows and password sign-ups count as confirmed |
-| `account` unique (`provider_id`, `account_id`) | One Google identity belongs to one person. D7                                                                |
+| Field or constraint                                 | What it means                                                                                                |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| `users.username_confirmed_at`                       | Null means a generated username nobody confirmed yet. Existing rows and password sign-ups count as confirmed |
+| `account` unique (`provider_id`, `account_id`)      | One Google identity belongs to one person. D7                                                                |
+| `account.access_token`, `refresh_token`, `id_token` | Always `NULL`: no provider token is stored. D9                                                               |
 
 **Flow**
 
@@ -337,6 +360,7 @@ sequenceDiagram
 - In the callback, the only call that leaves the API is the code exchange: a `POST` to `https://oauth2.googleapis.com/token`. It goes through `betterFetch`, which reads `globalThis.fetch` on every call (`@better-fetch/fetch` `getFetch`). The ID token in the answer is decoded, not signature-checked (`google.mjs` `getUserInfo` uses `decodeJwt`), as OpenID Connect allows for a token received directly from Google. Google's keys address is read only by ID-token sign-in, which this design leaves out.
 - So the fake is a preload module that only the `test` and `watch` scripts load into the API process (`tsx … --import <fake> app/api/server.ts`). It answers that one address and passes every other request to the real `fetch`. `dev` and `start` never load it.
 - The test picks the Google claims (`sub`, `email`, `email_verified`) by sending them as the authorization code, base64url JSON; the fake turns the code into the ID token. The fake keeps no state, so tests stay independent.
+- Since 2026-12-11 (D8), the code may also carry `code_challenge`, the challenge read from the start's `Location`. The fake then refuses the exchange with `invalid_grant` unless `code_verifier` hashes to it, as Google does.
 - The test drives the start route, reads `state` from the `Location` to Google and the state cookie, then calls `/api/auth/callback/google?code=…&state=…` with that cookie. Consent denied is `?error=access_denied&state=…`.
 - Proved with a throwaway script on Better Auth 1.7.6 and the dev Postgres: start 200, callback 302 to the callback URL with the session cookie, one `account` row with `provider_id` `google`, one `session` row, and a forged `state` refused with `state_mismatch`. It also showed D3's "Careful": Google's display name landed in `users.username`.
 - What the suite cannot check: the real Google consent screen and the redirect URI registered in the Cloud Console. The review in the header covers both.

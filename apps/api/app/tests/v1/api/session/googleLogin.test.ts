@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client } from "pg";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
@@ -92,6 +93,135 @@ describe("GET /api/v1/session/login/google", () => {
       const { response } = await startGoogleLogin(method);
       expect(response.status).toBe(405);
     }
+  });
+});
+
+describe("PKCE on the Google trip", () => {
+  const ANA_CLAIMS = { sub: "sub-ana", email: "ana@test.com", email_verified: true };
+  const s256 = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
+  const storedVerifier = async (state: string) => {
+    const result = await client.query("SELECT value FROM verification WHERE identifier = $1", [state]);
+    return JSON.parse(result.rows[0].value).codeVerifier as string;
+  };
+
+  test("the start redirect carries an S256 code challenge", async () => {
+    const { location, codeChallenge } = await startGoogleLogin();
+    const google = new URL(location);
+
+    expect(google.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(codeChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  test("the verifier stays on the server, in the state's verification row", async () => {
+    const { response, state, codeChallenge } = await startGoogleLogin();
+    const verifier = await storedVerifier(state);
+
+    expect(verifier.length).toBeGreaterThanOrEqual(43);
+    expect(verifier.length).toBeLessThanOrEqual(128);
+    expect(s256(verifier)).toBe(codeChallenge);
+    for (const cookie of response.headers.getSetCookie()) {
+      expect(cookie).not.toContain(verifier);
+    }
+  });
+
+  test("the token exchange sends the verifier of the challenge", async () => {
+    const { state, codeChallenge, cookie } = await startGoogleLogin();
+
+    const response = await googleCallback({ code: googleCode(ANA_CLAIMS, codeChallenge), state }, cookie);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(extractSessionCookie(response)).toContain("better-auth.session_token=");
+  });
+
+  test("a code bound to another trip's challenge is refused with try_again", async () => {
+    const tripA = await startGoogleLogin();
+    const tripB = await startGoogleLogin();
+    const codeOfB = googleCode(ANA_CLAIMS, tripB.codeChallenge);
+
+    expectRefusal(await googleCallback({ code: codeOfB, state: tripA.state }, tripA.cookie), "try_again");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+
+    const accepted = await googleCallback({ code: codeOfB, state: tripB.state }, tripB.cookie);
+    expect(accepted.headers.get("location")).toBe(WEBAPP_URL);
+  });
+
+  test("a stored verifier that no longer matches the challenge is refused with try_again", async () => {
+    const { state, codeChallenge, cookie } = await startGoogleLogin();
+    const verifier = await storedVerifier(state);
+    await client.query(
+      "UPDATE verification SET value = jsonb_set(value::jsonb, '{codeVerifier}', to_jsonb($2::text))::text WHERE identifier = $1",
+      [state, `${verifier.slice(0, -1)}${verifier.endsWith("a") ? "b" : "a"}`],
+    );
+
+    expectRefusal(await googleCallback({ code: googleCode(ANA_CLAIMS, codeChallenge), state }, cookie), "try_again");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+});
+
+describe("Google tokens are not stored", () => {
+  const ANA_CLAIMS = { sub: "sub-ana", email: ANA.email, email_verified: true };
+  const NO_TOKENS = { access_token: null, refresh_token: null, id_token: null };
+
+  const accountRow = async (providerId: string, email = ANA.email) => {
+    const result = await client.query(
+      "SELECT account.* FROM account JOIN users ON users.id = account.user_id WHERE users.email = $1 AND provider_id = $2",
+      [email, providerId],
+    );
+    return result.rows[0];
+  };
+
+  const tokensOf = (row: Record<string, unknown>) => ({
+    access_token: row.access_token,
+    refresh_token: row.refresh_token,
+    id_token: row.id_token,
+  });
+
+  test("a new Google sign-in stores no token", async () => {
+    const response = await signInWithGoogle(ANA_CLAIMS);
+    const row = await accountRow("google");
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(row.account_id).toBe("sub-ana");
+    expect(tokensOf(row)).toEqual(NO_TOKENS);
+    const stored = JSON.stringify(row);
+    expect(stored).not.toContain("fake-access-token");
+    expect(stored).not.toContain("eyJ");
+  });
+
+  test("a repeat sign-in clears tokens stored in plain text", async () => {
+    await signInWithGoogle(ANA_CLAIMS);
+    await client.query(
+      "UPDATE account SET access_token = 'plain-access', refresh_token = 'plain-refresh', id_token = 'plain-id' WHERE provider_id = 'google'",
+    );
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
+  });
+
+  test("attaching Google to a password account stores no token and keeps the password", async () => {
+    await registerAndActivate(ANA);
+    const credentialBefore = await accountRow("credential");
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+    const credentialAfter = await accountRow("credential");
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
+    expect(credentialAfter.password).toBe(credentialBefore.password);
+    expect(tokensOf(credentialAfter)).toEqual(NO_TOKENS);
+    expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(200);
+  });
+
+  test("taking over an unactivated account stores no token", async () => {
+    await createUser(ANA);
+
+    const response = await signInWithGoogle(ANA_CLAIMS);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(tokensOf(await accountRow("google"))).toEqual(NO_TOKENS);
   });
 });
 
