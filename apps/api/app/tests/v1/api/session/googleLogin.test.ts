@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Client } from "pg";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
@@ -92,6 +93,69 @@ describe("GET /api/v1/session/login/google", () => {
       const { response } = await startGoogleLogin(method);
       expect(response.status).toBe(405);
     }
+  });
+});
+
+describe("PKCE on the Google trip", () => {
+  const ANA_CLAIMS = { sub: "sub-ana", email: "ana@test.com", email_verified: true };
+  const s256 = (verifier: string) => createHash("sha256").update(verifier).digest("base64url");
+
+  const storedVerifier = async (state: string) => {
+    const result = await client.query("SELECT value FROM verification WHERE identifier = $1", [state]);
+    return JSON.parse(result.rows[0].value).codeVerifier as string;
+  };
+
+  test("the start redirect carries an S256 code challenge", async () => {
+    const { location, codeChallenge } = await startGoogleLogin();
+    const google = new URL(location);
+
+    expect(google.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(codeChallenge).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  test("the verifier stays on the server, in the state's verification row", async () => {
+    const { response, state, codeChallenge } = await startGoogleLogin();
+    const verifier = await storedVerifier(state);
+
+    expect(verifier.length).toBeGreaterThanOrEqual(43);
+    expect(verifier.length).toBeLessThanOrEqual(128);
+    expect(s256(verifier)).toBe(codeChallenge);
+    for (const cookie of response.headers.getSetCookie()) {
+      expect(cookie).not.toContain(verifier);
+    }
+  });
+
+  test("the token exchange sends the verifier of the challenge", async () => {
+    const { state, codeChallenge, cookie } = await startGoogleLogin();
+
+    const response = await googleCallback({ code: googleCode(ANA_CLAIMS, codeChallenge), state }, cookie);
+
+    expect(response.headers.get("location")).toBe(WEBAPP_URL);
+    expect(extractSessionCookie(response)).toContain("better-auth.session_token=");
+  });
+
+  test("a code bound to another trip's challenge is refused with try_again", async () => {
+    const tripA = await startGoogleLogin();
+    const tripB = await startGoogleLogin();
+    const codeOfB = googleCode(ANA_CLAIMS, tripB.codeChallenge);
+
+    expectRefusal(await googleCallback({ code: codeOfB, state: tripA.state }, tripA.cookie), "try_again");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+
+    const accepted = await googleCallback({ code: codeOfB, state: tripB.state }, tripB.cookie);
+    expect(accepted.headers.get("location")).toBe(WEBAPP_URL);
+  });
+
+  test("a stored verifier that no longer matches the challenge is refused with try_again", async () => {
+    const { state, codeChallenge, cookie } = await startGoogleLogin();
+    const verifier = await storedVerifier(state);
+    await client.query(
+      "UPDATE verification SET value = jsonb_set(value::jsonb, '{codeVerifier}', to_jsonb($2::text))::text WHERE identifier = $1",
+      [state, `${verifier.slice(0, -1)}${verifier.endsWith("a") ? "b" : "a"}`],
+    );
+
+    expectRefusal(await googleCallback({ code: googleCode(ANA_CLAIMS, codeChallenge), state }, cookie), "try_again");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
   });
 });
 

@@ -217,7 +217,10 @@ export type GoogleClaims = {
   name?: string;
 };
 
-export const googleCode = (claims: GoogleClaims): string => Buffer.from(JSON.stringify(claims)).toString("base64url");
+export const googleCode = (claims: GoogleClaims, codeChallenge?: string): string =>
+  Buffer.from(JSON.stringify(codeChallenge === undefined ? claims : { ...claims, code_challenge: codeChallenge })).toString(
+    "base64url",
+  );
 
 const cookieHeader = (response: Response): string =>
   response.headers
@@ -228,8 +231,10 @@ const cookieHeader = (response: Response): string =>
 export const startGoogleLogin = async (method = "GET") => {
   const response = await fetch(GOOGLE_START_URL, { method, redirect: "manual" });
   const location = response.headers.get("location") ?? "";
-  const state = location.startsWith("https://") ? (new URL(location).searchParams.get("state") ?? "") : "";
-  return { response, location, state, cookie: cookieHeader(response) };
+  const google = location.startsWith("https://") ? new URL(location) : undefined;
+  const state = google?.searchParams.get("state") ?? "";
+  const codeChallenge = google?.searchParams.get("code_challenge") ?? "";
+  return { response, location, state, codeChallenge, cookie: cookieHeader(response) };
 };
 
 export const googleCallback = async (query: Record<string, string>, cookie?: string, method = "GET") => {
@@ -243,7 +248,7 @@ export const googleCallback = async (query: Record<string, string>, cookie?: str
 
 export const signInWithGoogle = async (claims: GoogleClaims) => {
   const start = await startGoogleLogin();
-  return await googleCallback({ code: googleCode(claims), state: start.state }, start.cookie);
+  return await googleCallback({ code: googleCode(claims, start.codeChallenge), state: start.state }, start.cookie);
 };
 
 export const confirmUsername = async (body: unknown, cookie?: string) => {
