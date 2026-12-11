@@ -2,8 +2,8 @@
 
 **Approved**: 2026-12-11 - user: "Approve as written"
 **Settled mid-build:** none
-**Review:** <pending>
-**Fix pass:** <pending>
+**Review:** sent at 11b265d
+**Fix pass:** done - no changes needed (review verdict pass, no findings; verified_sha 11b265d)
 **Break the plan:** round 1 - critical: 0, high: 1 - H1: on a repeat sign-in Better Auth omits `refreshToken` from the update (`link-account.mjs:208-215` filters `undefined`), so a hook that only rewrote keys present could never clear a legacy plain `refresh_token` (criterion 6). Changed: the hook always writes all three keys as `NULL`; Must never row 3 now rests on the hook returning only those three keys
 
 Hardening of [google-login.md](google-login.md), found by a review of gustapfp/buzzy-finance-monorepo#2 (`36b654b`).
