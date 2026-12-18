@@ -195,11 +195,12 @@ All use the tokens above. Minimum touch target: 44×44px.
 
 ### Button
 
-| Variant     | Look                                | When                                   |
-| ----------- | ----------------------------------- | -------------------------------------- |
-| `primary`   | `navy` pill, `on-navy` text         | The main action. **One per screen.**   |
-| `secondary` | `background-muted` pill, `ink` text | Alternatives ("Cancelar", "Exportar"). |
-| `link`      | `navy` text only                    | Light actions ("Ver tudo").            |
+| Variant     | Look                                            | When                                                                  |
+| ----------- | ----------------------------------------------- | --------------------------------------------------------------------- |
+| `primary`   | `navy` pill, `on-navy` text                     | The main action. **One per screen.**                                  |
+| `secondary` | `background-muted` pill, `ink` text             | Alternatives ("Cancelar", "Exportar").                                |
+| `outline`   | `surface` pill, 1.5px `line` border, `ink` text | Sign in with another provider ("Entrar com Google"), on a white card. |
+| `link`      | `navy` text only                                | Light actions ("Ver tudo").                                           |
 
 Height 48px (36px for `sm`). Horizontal padding 24px. `body-strong`.
 
