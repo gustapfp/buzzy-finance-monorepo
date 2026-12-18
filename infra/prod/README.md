@@ -44,7 +44,7 @@ ssh-keyscan -H your.server.ip
 
 ### 3. Domain
 
-Point an `A` (and `AAAA`, if the server has IPv6) record for your domain at the server. Caddy requests the certificate on first start.
+Point an `A` (and `AAAA`, if the server has IPv6) record for your domain at the server, and the same for `www.` your domain. Caddy requests both certificates on first start and redirects `www` to the bare domain.
 
 ### 4. Backup bucket (free)
 
