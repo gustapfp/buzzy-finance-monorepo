@@ -68,7 +68,7 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 ## Web
 
 - Design system: `docs/DESIGN/DESING.md`, with its tokens in `app/globals.css`. Figtree is self-hosted from `app/fonts`, so builds need no network.
-- A page is built only from a prototype on the Claude Design canvas that the owner validated, always with the `frontend-design` skill and following `DESING.md`: see `.claude/rules/web/pages.md`.
+- **All UI is built with the `frontend-design` skill**, from a prototype on the Claude Design canvas that the owner validated, following `DESING.md`: see `.claude/rules/web/building-ui.md`.
 - UI primitives are shadcn/ui components in `components/ui` (config in `components.json`, imports via `@/`), already restyled to `DESING.md` (pill buttons, 48px fields, 24px cards with no shadow). Add new ones with the shadcn CLI or MCP and restyle them the same way instead of hand-rolling controls.
 - `output: "standalone"` with `outputFileTracingRoot` at the repo root, so the server lands at `.next/standalone/apps/web/server.js`. `apps/web/Dockerfile` copies `.next/static` and `public` next to it. A build that passes locally must also pass `docker build -f apps/web/Dockerfile .` from the root.
 
@@ -83,7 +83,7 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 | `api/migrations.md`     | `apps/api/app/infra/migrations/**/*.ts`                      |
 | `api/tests.md`          | `apps/api/app/tests/**/*.ts`                                 |
 | `api/typescript.md`     | `apps/api/**/*.ts`                                           |
-| `web/pages.md`          | `apps/web/app/**`, `apps/web/components/**`                  |
+| `web/building-ui.md`    | `apps/web/app/**`, `apps/web/components/**`                  |
 | `docs.md`               | `docs/**`                                                    |
 
 ## Environment
