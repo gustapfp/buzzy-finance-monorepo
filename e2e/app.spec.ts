@@ -68,11 +68,11 @@ test("a person logs in through the login page", async ({ page }) => {
 
   await page.goto("/login");
   await page.getByLabel("E-mail").fill(user.email);
-  await page.getByLabel("Senha").fill("not-the-password");
+  await page.getByLabel("Senha", { exact: true }).fill("not-the-password");
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
-  await expect(page.getByRole("alert")).toContainText("E-mail ou senha incorretos.");
+  await expect(page.getByRole("main").getByRole("alert")).toContainText("E-mail ou senha incorretos.");
 
-  await page.getByLabel("Senha").fill(user.password);
+  await page.getByLabel("Senha", { exact: true }).fill(user.password);
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
   await expect(page).toHaveURL(/\/inicio$/);
   await expect(page.getByRole("heading", { level: 1, name: `Olá, ${user.username}` })).toBeVisible();
