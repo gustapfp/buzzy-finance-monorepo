@@ -8,6 +8,8 @@ import type {
   UserUpdateRequest,
   UserUpdateResponse,
   UserGetCurrentResponse,
+  UserConfirmUsernameRequest,
+  UserConfirmUsernameResponse,
 } from "./types";
 import type { Request, Response } from "express";
 import sessionModel from "../session/model";
@@ -40,7 +42,11 @@ export const createUserController = async (request: UserCreateRequest, response:
 
 export const updateUserController = async (request: UserUpdateRequest, response: UserUpdateResponse) => {
   try {
-    const updatedUser = await userModel.updateUser(request.body, request.params.username, request);
+    const session = await sessionModel.validateUserSession(request);
+    const updatedUser = await userModel.updateUser(request.body, request.params.username, {
+      userId: session.user.id,
+      sessionToken: session.session.token,
+    });
     return response.status(200).json(updatedUser);
   } catch (err) {
     return handleUnexpectedError(err, response);
@@ -96,6 +102,19 @@ export const resendActivationController = async (request: Request, response: Res
     return response.status(200).json({
       message: "If an unactivated account exists for that email, a new link was sent.",
     });
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const confirmUsernameController = async (
+  request: UserConfirmUsernameRequest,
+  response: UserConfirmUsernameResponse,
+) => {
+  try {
+    const session = await sessionModel.validateUserSession(request);
+    const user = await userModel.confirmUsername(session.user.id, request.body);
+    return response.status(200).json(user);
   } catch (err) {
     return handleUnexpectedError(err, response);
   }

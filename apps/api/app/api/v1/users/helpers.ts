@@ -32,6 +32,36 @@ const thisUsernameAlreadyExits = async (username: string) => {
   return false;
 };
 
+const USERNAME_MAX_LENGTH = 30;
+const EMPTY_LOCAL_PART_USERNAME = "user";
+
+const usernameBaseFromEmail = (email: string): string => {
+  const localPart = email.split("@")[0] ?? "";
+  const base = (localPart.split("+")[0] ?? "").replace(/\./g, "").toLowerCase();
+  return base.length > 0 ? base : EMPTY_LOCAL_PART_USERNAME;
+};
+
+const usernameCandidate = (base: string, suffix: number): string => {
+  if (suffix === 1) {
+    return base.slice(0, USERNAME_MAX_LENGTH);
+  }
+  const suffixText = String(suffix);
+  return base.slice(0, USERNAME_MAX_LENGTH - suffixText.length) + suffixText;
+};
+
+export const generateUsername = async (email: string): Promise<string> => {
+  const base = usernameBaseFromEmail(email);
+  for (let suffix = 1; ; suffix += 1) {
+    const candidate = usernameCandidate(base, suffix);
+    if (!(await thisUsernameAlreadyExits(candidate))) {
+      return candidate;
+    }
+  }
+};
+
+export const usernameIsValid = (username: unknown): username is string =>
+  typeof username === "string" && username.length >= 1 && username.length <= USERNAME_MAX_LENGTH;
+
 export const takenFields = async (email?: string, username?: string): Promise<string[]> => {
   const [emailExists, usernameExists] = await Promise.all([
     email ? thisEmailAlreadyExits(email) : Promise.resolve(false),

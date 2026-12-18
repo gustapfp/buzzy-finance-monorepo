@@ -1,14 +1,22 @@
-import { DB } from "infra/database/database";
-import { newUserIsValid, passwordLengthIsValid, takenFields } from "./helpers";
+import { DB, DB_POOL } from "infra/database/database";
+import { newUserIsValid, passwordLengthIsValid, takenFields, usernameIsValid } from "./helpers";
 import { logger } from "api/utils/logger";
 import { libraryStatusCode } from "api/utils/auth";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { InternalServerError } from "infra/errors/InternalServerError";
 import { BaseError } from "infra/errors/BaseError";
-import { User, UserCreateRequestBody, UserGetByUsernameResponseBody, UserUpdateRequestBody } from "./types";
-import { getAuth, toAuthHeaders } from "api/utils/auth";
-import type { Request } from "express";
+import {
+  GoogleAttachOutcome,
+  User,
+  UserConfirmUsernameRequestBody,
+  UserConfirmUsernameResponseBody,
+  UserCreateRequestBody,
+  UserGetByUsernameResponseBody,
+  UserUpdateRequestBody,
+  UserUpdateSession,
+} from "./types";
+import { getAuth } from "api/utils/auth";
 import {
   UPDATE_USER_STATEMENT,
   UPDATE_ACCOUNT_PASSWORD_STATEMENT,
@@ -19,9 +27,18 @@ import {
   ADD_USER_PERMISSION_STATEMENT,
   REMOVE_USER_PERMISSION_STATEMENT,
   SET_USER_PERMISSIONS_STATEMENT,
+  GET_GOOGLE_ACCOUNT_BY_USER_ID_STATEMENT,
+  DELETE_CREDENTIAL_ACCOUNT_STATEMENT,
+  TAKE_OVER_UNACTIVATED_USER_STATEMENT,
+  GRANT_PERMISSIONS_IF_EMPTY_STATEMENT,
+  GET_OTHER_USER_WITH_USERNAME_STATEMENT,
+  CONFIRM_USERNAME_STATEMENT,
 } from "./consts";
-import { Permission, isValidPermission } from "infra/auth/authorization";
+import { PERMISSIONS, Permission, isValidPermission } from "infra/auth/authorization";
+import { ConflictError } from "infra/errors/ConflictError";
 import { PermissionError } from "infra/errors/PermissionError";
+import { ForbiddenError } from "infra/errors/ForbiddenError";
+import { UnauthorizedError } from "infra/errors/UnauthorizedError";
 
 const createUser = async (user: UserCreateRequestBody) => {
   try {
@@ -60,27 +77,29 @@ const createUser = async (user: UserCreateRequestBody) => {
   }
 };
 
-const updateUser = async (userUpdates: UserUpdateRequestBody, current_username: string, request: Request) => {
+const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: string, session: UserUpdateSession) => {
   try {
+    const currentUser = await findSessionUser(session.userId);
+    if (currentUser.username.toLowerCase() !== pathUsername.toLowerCase()) {
+      throw new ForbiddenError(
+        null,
+        "You can only change your own account.",
+        "Use the username of the account you are logged in with.",
+      );
+    }
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
     }
     await newUserIsValid(userUpdates.email, userUpdates.username);
-    const currentUser = await findOneByEmailOrUsername(current_username);
     const nextUsername = userUpdates.username ?? currentUser.username;
     const nextEmail = (userUpdates.email ?? currentUser.email).toLowerCase();
-    const result = await DB.query(UPDATE_USER_STATEMENT, [current_username, nextUsername, nextEmail]);
+    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername, nextEmail]);
     const updatedUser = result.rows[0];
     if (userUpdates.password) {
       const { hashPassword } = await import("better-auth/crypto");
       const hash = await hashPassword(userUpdates.password);
       await DB.query(UPDATE_ACCOUNT_PASSWORD_STATEMENT, [currentUser.id, hash]);
-      const auth = await getAuth();
-      const headers = await toAuthHeaders(request.headers);
-      const session = await auth.api.getSession({ headers });
-      if (session && session.user.id === currentUser.id) {
-        await DB.query(DELETE_OTHER_SESSIONS_STATEMENT, [currentUser.id, session.session.token]);
-      }
+      await DB.query(DELETE_OTHER_SESSIONS_STATEMENT, [currentUser.id, session.sessionToken]);
     }
     return {
       username: updatedUser.username,
@@ -89,6 +108,17 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, current_username: 
     };
   } catch (err) {
     logger.error(err, "Error updating user");
+    throw err;
+  }
+};
+
+const findSessionUser = async (userId: string): Promise<User> => {
+  try {
+    return await findOneById(userId);
+  } catch (err) {
+    if (err instanceof NotFoundError) {
+      throw new UnauthorizedError(err);
+    }
     throw err;
   }
 };
@@ -197,7 +227,111 @@ const setUserPermissions = async (username: string, permissions: Permission[]): 
   }
 };
 
+const SIGNED_IN_PERMISSIONS: Permission[] = [PERMISSIONS.CREATE_OWN_SESSION];
+const UNIQUE_VIOLATION = "23505";
+
+const takeOverUnactivatedUser = async (userId: string) => {
+  const client = await DB_POOL.connect();
+  try {
+    await client.query("BEGIN");
+    await client.query(DELETE_CREDENTIAL_ACCOUNT_STATEMENT, [userId]);
+    await client.query(TAKE_OVER_UNACTIVATED_USER_STATEMENT, [userId, SIGNED_IN_PERMISSIONS]);
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+const prepareGoogleAttach = async (userId: string, googleAccountId: string): Promise<GoogleAttachOutcome> => {
+  try {
+    const googleAccount = await DB.query(GET_GOOGLE_ACCOUNT_BY_USER_ID_STATEMENT, [userId]);
+    const heldAccountId: string | undefined = googleAccount.rows[0]?.account_id;
+    if (heldAccountId !== undefined && heldAccountId !== googleAccountId) {
+      return "account_conflict";
+    }
+    const result = await DB.query(GET_USER_BY_ID_STATEMENT, [userId]);
+    const user: User | undefined = result.rows[0];
+    if (!user) {
+      return "ready";
+    }
+    if (!user.email_verified) {
+      await takeOverUnactivatedUser(userId);
+      return "ready";
+    }
+    await DB.query(GRANT_PERMISSIONS_IF_EMPTY_STATEMENT, [userId, SIGNED_IN_PERMISSIONS]);
+    return "ready";
+  } catch (err) {
+    logger.error(err, "Error preparing a Google attach");
+    throw err;
+  }
+};
+
+const grantSignedInPermissions = async (userId: string) => {
+  try {
+    await DB.query(GRANT_PERMISSIONS_IF_EMPTY_STATEMENT, [userId, SIGNED_IN_PERMISSIONS]);
+  } catch (err) {
+    logger.error(err, "Error granting permissions to a Google user");
+    throw err;
+  }
+};
+
+const usernameAlreadyConfirmed = (cause: unknown) =>
+  new ConflictError(
+    cause,
+    "The username is already confirmed.",
+    "Change a confirmed username from the profile instead.",
+  );
+
+const confirmUsername = async (
+  userId: string,
+  body: UserConfirmUsernameRequestBody | undefined,
+): Promise<UserConfirmUsernameResponseBody> => {
+  try {
+    const username = body?.username;
+    if (!usernameIsValid(username)) {
+      throw new ValidationError(null, ["username"]);
+    }
+    const currentUser = await findSessionUser(userId);
+    if (currentUser.username_confirmed_at !== null) {
+      throw usernameAlreadyConfirmed(null);
+    }
+    const otherUser = await DB.query(GET_OTHER_USER_WITH_USERNAME_STATEMENT, [username, userId]);
+    if (otherUser.rows.length > 0) {
+      throw new ValidationError(null, ["username"]);
+    }
+    let result;
+    try {
+      result = await DB.query(CONFIRM_USERNAME_STATEMENT, [userId, username]);
+    } catch (err) {
+      if (typeof err === "object" && err !== null && "code" in err && err.code === UNIQUE_VIOLATION) {
+        throw new ValidationError(err, ["username"]);
+      }
+      throw err;
+    }
+    const updatedUser: User | undefined = result.rows[0];
+    if (!updatedUser) {
+      throw usernameAlreadyConfirmed(null);
+    }
+    return {
+      username: updatedUser.username,
+      email: updatedUser.email,
+      permission: updatedUser.permission,
+      username_confirmed_at: updatedUser.username_confirmed_at?.toISOString() ?? null,
+      updated_at: updatedUser.updated_at.toISOString(),
+    };
+  } catch (err) {
+    logger.error(err, "Error confirming username");
+    throw err;
+  }
+};
+
 export const userModel = {
+  prepareGoogleAttach,
+  grantSignedInPermissions,
+  confirmUsername,
   createUser,
   updateUser,
   findOneByUsername,

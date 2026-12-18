@@ -38,3 +38,11 @@ export type LoginRequest = Request<Record<string, never>, any, LoginRequestBody>
 
 export type LoginResponseBody = Record<string, never>;
 export type LoginResponse = Response<LoginResponseBody>;
+
+// --- Google sign-in ---
+export type GoogleRefusalCode = "access_denied" | "email_not_verified" | "account_conflict" | "try_again";
+
+export interface GoogleRedirect {
+  location: string;
+  cookies: string[];
+}

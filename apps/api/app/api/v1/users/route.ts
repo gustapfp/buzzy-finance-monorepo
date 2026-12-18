@@ -1,6 +1,7 @@
 import { Router } from "express";
 import {
   activateUserController,
+  confirmUsernameController,
   createUserController,
   getCurrentUserController,
   getOneUserByUsernameController,
@@ -11,7 +12,12 @@ import { catchNotAllowedMethods } from "../utils";
 
 const usersRouter: Router = Router();
 
-usersRouter.route("/user").get(getCurrentUserController).post(createUserController).all(catchNotAllowedMethods);
+usersRouter
+  .route("/user")
+  .get(getCurrentUserController)
+  .post(createUserController)
+  .patch(confirmUsernameController)
+  .all(catchNotAllowedMethods);
 usersRouter
   .route("/user/activate")
   .patch(activateUserController)
