@@ -33,7 +33,7 @@ The API test suite resets the development database.
 
 ## Deploy
 
-Pushes to `main` run CI and, once enabled, deploy to the VPS. One-time server setup, backups and restores: [infra/prod/README.md](infra/prod/README.md).
+Pull requests and pushes to `main` run CI: build, tests and lint. The browser E2E suite is not in CI; it runs locally with `pnpm test:e2e` before a PR is opened. Once enabled, a green run on `main` deploys to the VPS. One-time server setup, backups and restores: [infra/prod/README.md](infra/prod/README.md).
 
 ## Credits
 

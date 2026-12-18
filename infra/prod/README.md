@@ -48,11 +48,11 @@ Point an `A` (and `AAAA`, if the server has IPv6) record for your domain at the 
 
 ### 4. Backup bucket (free)
 
-Backblaze B2 (or Cloudflare R2) gives 10 GB free; a database this size uses a few MB per backup.
+Backups go to Cloudflare R2, which gives 10 GB-month of Standard storage free; a database this size uses a few MB per backup. `backup.sh` deletes backups older than `BACKUP_KEEP_DAYS` itself, so the bucket needs no lifecycle rule.
 
-1. Create a **private** bucket.
-2. In B2, set the bucket's lifecycle rule to **Keep only the last version of the file**. Otherwise deleted backups stay as hidden versions and keep counting.
-3. Create an application key restricted to that bucket. Note the key id, the key, and the bucket's S3 endpoint (for example `https://s3.us-west-004.backblazeb2.com`).
+1. In the Cloudflare dashboard, open **R2** and create a bucket with the **Standard** storage class (the free tier does not cover Infrequent Access). R2 buckets are private unless you turn on public access; leave it off.
+2. Under **Manage API tokens**, create a token with **Object Read & Write**, applied to that bucket only. Copy the Access Key ID and the Secret Access Key from the confirmation page: the secret is shown once.
+3. Note the S3 endpoint from the R2 Overview page, `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. These go in `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`; `BACKUP_S3_REGION` stays `auto`.
 
 ### 5. `.env` on the server
 

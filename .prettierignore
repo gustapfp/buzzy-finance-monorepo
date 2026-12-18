@@ -3,3 +3,5 @@ apps/
 pnpm-lock.yaml
 playwright-report/
 test-results/
+.claude/worktrees/
+.archify/

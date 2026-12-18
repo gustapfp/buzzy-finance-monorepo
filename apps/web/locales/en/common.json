@@ -1,10 +1,140 @@
 {
   "language": "Language",
   "english": "English",
-  "portuguese": "Portuguese",
+  "portuguese": "Português",
+  "brand": {
+    "home": "Buzzy, home page"
+  },
   "comingSoon": {
     "titleAccent": "Be Buzzy",
-    "titleRest": "not busy",
-    "subtitle": "Buzzy is currently in development. We're busy organizing the tools you need to make your finance productive and honest."
+    "titleRest": "without the rush",
+    "subtitle": "Buzzy is under development. We're organizing the tools you need to make your finances productive and honest."
+  },
+  "landing": {
+    "signIn": "Sign in",
+    "inviteOnly": "Invite only",
+    "title": "Your money in order, no spreadsheet.",
+    "lead": "Buzzy reads your banks once a day, suggests a category for every expense and sets your savings apart in eggs. When an egg reaches its target, a baby hatches.",
+    "inviteNote": "For now, invited people only.",
+    "mascotLabel": "Buzzy the axolotl, waving from behind the card",
+    "preview": {
+      "label": "Buzzy example: two expenses to review with a suggested category and an egg at 62% of its target.",
+      "queue": "To review",
+      "new": "2 new",
+      "suggestion": "Suggested: {{category}}",
+      "rows": [
+        {
+          "name": "Padaria Estrela",
+          "category": "Food",
+          "amount": "− R$ 23,90"
+        },
+        {
+          "name": "Uber",
+          "category": "Transport",
+          "amount": "− R$ 18,40"
+        }
+      ],
+      "egg": "Egg · Trip to Chile",
+      "eggProgress": "R$ 6.200,00 of R$ 10.000,00",
+      "sample": "Sample data."
+    },
+    "trust": ["Read only: never moves money", "Your data is yours alone", "Delete everything any time"],
+    "footer": "© 2026 Buzzy Finance"
+  },
+  "login": {
+    "pageTitle": "Sign in",
+    "title": "Good to see you again.",
+    "lead": "Sign in to review your spending and check on your eggs.",
+    "mascotLabel": "Buzzy the axolotl, peeking over the form",
+    "email": "Email",
+    "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Sign in",
+    "submitting": "Signing in…",
+    "noAccount": "No account yet? For now, Buzzy is open to invited people only.",
+    "errors": {
+      "emailRequired": "Enter your email",
+      "emailInvalid": "Enter an email like name@example.com",
+      "passwordRequired": "Enter your password",
+      "credentials": "Wrong email or password.",
+      "unexpected": "We couldn't sign you in right now. Try again in a few minutes."
+    },
+    "or": "or",
+    "google": {
+      "submit": "Sign in with Google",
+      "errors": {
+        "access_denied": "You cancelled signing in with Google.",
+        "email_not_verified": "Your Google account has no verified email.",
+        "account_conflict": "This email is already linked to another Google account.",
+        "not_invited": "This email has not been invited to Buzzy yet.",
+        "try_again": "Signing in with Google didn't work. Try again."
+      }
+    }
+  },
+  "dashboard": {
+    "navLabel": "Main navigation",
+    "nav": {
+      "home": "Home",
+      "statement": "Statement",
+      "goals": "Goals",
+      "budget": "Budget",
+      "profile": "Profile"
+    },
+    "soon": "Soon",
+    "greeting": "Hi, {{name}}",
+    "greetingFallback": "Hi",
+    "comingSoon": {
+      "title": "Your dashboard is almost ready",
+      "body": "We're building Home: this month's balance, spending by category, the review queue and your eggs. As soon as it's ready, it shows up here."
+    },
+    "mascotLabel": "Buzzy the axolotl, waving",
+    "next": {
+      "title": "Coming next",
+      "items": [
+        {
+          "title": "Connect your banks",
+          "body": "Plug in your free MeuPluggy account once."
+        },
+        {
+          "title": "Review spending",
+          "body": "Confirm each expense's category with a swipe."
+        },
+        {
+          "title": "Monthly budget",
+          "body": "Set limits and follow each category."
+        },
+        {
+          "title": "Eggs and goals",
+          "body": "Set your savings apart for each goal."
+        }
+      ]
+    },
+    "signOut": "Sign out",
+    "signingOut": "Signing out…"
+  },
+  "gate": {
+    "failedTitle": "We couldn't load your account",
+    "failedBody": "Check your connection and try again.",
+    "retry": "Try again"
+  },
+  "welcome": {
+    "eyebrow": "First sign-in",
+    "title": "Welcome to Buzzy.",
+    "lead": "We suggested a username from your email. Keep it or pick another: for now, it can't be changed later.",
+    "mascotLabel": "Buzzy, the axolotl, waving behind the card",
+    "field": "Username",
+    "hint": "Up to 30 characters.",
+    "preview": "On Home",
+    "submit": "Continue",
+    "saving": "Saving…",
+    "signedInAs": "Signed in as {{email}}.",
+    "notYou": "Not you? Sign out",
+    "errors": {
+      "required": "Enter a username",
+      "tooLong": "Use up to {{max}} characters",
+      "taken": "That username is taken. Pick another.",
+      "unexpected": "We couldn't save right now. Try again in a few minutes."
+    }
   }
 }

@@ -21,6 +21,7 @@ export default {
         ],
       },
       moduleNameMapper: {
+        "^@/(.*)$": "<rootDir>/$1",
         "^(\\.{1,2}/.*)\\.js$": "$1",
       },
     },

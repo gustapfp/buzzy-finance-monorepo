@@ -1,19 +1,20 @@
 # Buzzy Finance
 
-Monorepo for the Buzzy Finance web app and its API. Read this first, then the `CLAUDE.md` of the app you are changing.
+Monorepo for the Buzzy Finance web app and its API. This is the one operating manual for both apps; follow it over your own defaults. Make the smallest correct change that solves the task, in a way that passes the app's tests, ESLint and Prettier.
 
 ## Layout
 
-| Path            | What it is                                                                       |
-| --------------- | -------------------------------------------------------------------------------- |
-| `apps/api`      | Express 5 + TypeScript REST API, Postgres, Better Auth. See `apps/api/CLAUDE.md` |
-| `apps/web`      | Next.js 16 (App Router) + Tailwind 4. See `apps/web/CLAUDE.md`                   |
-| `e2e`           | Playwright tests that drive a real browser through web → api → Postgres          |
-| `infra/prod`    | Production stack for the VPS: compose, Caddy, backups, `deploy.sh`               |
-| `docs`          | Roadmap and design documents                                                     |
-| `.claude/rules` | File-scoped conventions; they load when a matching file is in context            |
+| Path         | What it is                                                                          |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `apps/api`   | Express 5 + TypeScript REST API, Postgres, Better Auth                              |
+| `apps/web`   | Next.js 16 (App Router), React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`) |
+| `e2e`        | Playwright tests that drive a real browser through web → api → Postgres             |
+| `infra/prod` | Production stack for the VPS: compose, Caddy, backups, `deploy.sh`                  |
+| `docs`       | Roadmap and design documents, and the longer-lived project context                  |
 
-## Commands (from the repo root)
+## Commands
+
+From the repo root:
 
 | Task                         | Command                                                                                                |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------ |
@@ -23,25 +24,122 @@ Monorepo for the Buzzy Finance web app and its API. Read this first, then the `C
 | API + web test suites        | `pnpm test`                                                                                            |
 | Browser E2E                  | `pnpm test:e2e`                                                                                        |
 | Lint and format check        | `pnpm lint`                                                                                            |
-| Run one app's script         | `pnpm --filter @buzzy-finance/api <script>`                                                            |
+| Run one app's script         | `pnpm --filter @buzzy-finance/api <script>` (or `@buzzy-finance/web`)                                  |
 | Postgres port already in use | `POSTGRES_PORT=5433 DATABASE_URL=postgres://buzzy:buzzyfinance@localhost:5433/localhost_db pnpm <cmd>` |
 
+Inside an app folder:
+
+| Task                      | API (`apps/api`)                                    | Web (`apps/web`)                                |
+| ------------------------- | --------------------------------------------------- | ----------------------------------------------- |
+| Dev server                | `pnpm dev`                                          | `pnpm dev` (waits for the API on :8080 first)   |
+| Tests                     | `pnpm test` (integration) / `pnpm watch`            | `pnpm test` (Jest + Testing Library)            |
+| Build / type-check        | `pnpm build`                                        | `pnpm build`                                    |
+| Lint / format             | `pnpm lint:eslint:check` / `pnpm lint:prettier`     | `pnpm lint:eslint:check` / `pnpm lint:prettier` |
+| New migration             | `pnpm migrate:create <name>`                        |                                                 |
+| Apply / revert migrations | `pnpm migrate:up` / `pnpm migrate:down`             |                                                 |
+| Docker services           | `pnpm compose:up` / `compose:stop` / `compose:down` |                                                 |
+
 pnpm only (`packageManager` pins the version). Never use npm, yarn or bun, and never hand-edit `pnpm-lock.yaml`.
-Node is the version in `.nvmrc` (22); CI and the Docker images use the same.
+Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 
 ## How the pieces talk
 
-- The browser only ever talks to one origin. In production Caddy sends `/api/*` to the API and everything else to the web app. In dev and E2E, Next rewrites `/api/*` to `SERVICE_URL`. This is what lets the `SameSite=Strict` session cookie work, so do not add Next route handlers under `app/api`.
-- `pnpm test` (API) and `pnpm test:e2e` both use the dev Postgres from `apps/api/app/infra/docker/docker-compose.yml`. The API suite drops the `public` schema, so running tests clears the dev database.
+- The browser only ever talks to one origin. In production Caddy sends `/api/*` to the API and everything else to the web app. In dev and E2E, `apps/web/next.config.mjs` rewrites `/api/*` to `SERVICE_URL`. Same origin is what keeps the `SameSite=Strict` session cookie working.
+- The web app calls the API with relative URLs (`fetch("/api/v1/user")`).
+- Do not create Next route handlers under `app/api`: in production they are unreachable, because `/api/*` never reaches Next.
+
+## Tests
+
+- **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` boots Docker, starts its own API on `:8081` (with a fake of Google's token endpoint), and runs Jest with `--runInBand`. It needs Docker running; if you cannot run it, say so. The suite drops the `public` schema, so a test run clears the dev database.
+- **Web** (`apps/web`): Jest + Testing Library against faked API responses. `tests/` mirrors the app's folders: the test of `app/login/page.tsx` lives in `tests/app/login/`, the test of `components/shared/SessionGate/routes.ts` in `tests/components/shared/SessionGate/`. Shared helpers live in `tests/support/` and are imported as `@/tests/support/...`.
+- **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. CI does not run them: `pnpm test:e2e` runs once, locally, before a pull request is opened (see Git). It reuses a running `pnpm dev` and uses the dev Postgres.
+
+## API
+
+- A new endpoint is a new `app/api/v1/<feature>/` folder mounted in `app/api/v1/index.ts`. File roles and request handling are in `.claude/rules/api/api-layering.md`.
+- `pnpm build` is two steps: `tsc` compiles to `dist/`, then `tsc-alias` rewrites the `api/*` and `infra/*` path aliases into relative paths. **Both must run.** They are chained with `&&`, so a type error leaves `dist/` holding unresolvable `require("infra/...")` specifiers and `pnpm start` crashes at load. A build is only finished when `tsc-alias` has run.
+- Emit is CommonJS: `module` is `NodeNext` and `package.json` has no `"type": "module"`. Do not add one without checking the whole toolchain.
+- `rootDir` is the repo root and `include` is `./**/*`, so `dist/` mirrors the repo layout: the entrypoint is `dist/app/api/server.js`, which is what `pnpm start` runs. Tests are type-checked by the build too; a type error in a test helper fails the build.
+- `dist/` is gitignored and disposable. Never edit or commit it. If its layout looks wrong, `rm -rf dist` and rebuild rather than reasoning about stale output.
+- `pnpm dev` runs the TypeScript directly via `tsx watch`, so a change can work in dev and still break `pnpm build`. Run the build before calling a change done; CI runs it before the tests.
+- Production runs the build from `apps/api/Dockerfile`, not `tsx`. The compiled migrations sit next to `.d.ts` and `.map` files, which `MIGRATIONS_CONFIG.ignorePattern` skips; keep that pattern if you touch the migrations config.
+- `POST /api/v1/migrations` has no auth. In production Caddy answers 404 for it and only `infra/prod/deploy.sh` calls it, from inside the container. Do not expose it some other way.
+
+## Web
+
+- Design system: `docs/DESIGN/DESING.md`, with its tokens in `app/globals.css`. Figtree is self-hosted from `app/fonts`, so builds need no network.
+- **All UI is built with the `frontend-design` skill**, from a prototype on the Claude Design canvas that the owner validated, following `DESING.md`: see `.claude/rules/web/building-ui.md`.
+- UI primitives are shadcn/ui components in `components/ui` (config in `components.json`, imports via `@/`), already restyled to `DESING.md` (pill buttons, 48px fields, 24px cards with no shadow). Add new ones with the shadcn CLI or MCP and restyle them the same way instead of hand-rolling controls.
+- `output: "standalone"` with `outputFileTracingRoot` at the repo root, so the server lands at `.next/standalone/apps/web/server.js`. `apps/web/Dockerfile` copies `.next/static` and `public` next to it. A build that passes locally must also pass `docker build -f apps/web/Dockerfile .` from the root.
+
+## File-scoped rules
+
+Conventions that only matter for certain files live in `.claude/rules/` and load when a matching file is in context. Do not restate them here.
+
+| Rule                    | Applies to                                                   |
+| ----------------------- | ------------------------------------------------------------ |
+| `api/api-layering.md`   | `apps/api/app/api/**/*.ts`                                   |
+| `api/sql-and-errors.md` | API `consts.ts` / `model.ts`, `apps/api/app/infra/errors/**` |
+| `api/migrations.md`     | `apps/api/app/infra/migrations/**/*.ts`                      |
+| `api/tests.md`          | `apps/api/app/tests/**/*.ts`                                 |
+| `api/typescript.md`     | `apps/api/**/*.ts`                                           |
+| `web/building-ui.md`    | `apps/web/app/**`, `apps/web/components/**`                  |
+| `docs.md`               | `docs/**`                                                    |
+
+## Environment
+
+- Each app has a committed `.env.development` with local-only values (in the API: Docker Postgres, MailCatcher, a dev-only auth secret), so CI and a fresh clone run without any secret. Never put a real secret in any committed file.
+- `apps/api/.env.development.local` (gitignored, optional) holds real dev values that must not be committed, such as the Google OAuth client. Only the API's `pnpm dev` reads it, after `.env.development`, so its values win; `pnpm test` and `pnpm watch` never read it.
+- Exported shell values win over the env files.
+- Production values live only in `infra/prod/.env` on the VPS (template: `infra/prod/.env.example`); `infra/prod/compose.yaml` maps them into the containers.
+- API keys in use: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSL` (set `false` when Postgres is on the same private network), `DATABASE_URL`, `NODE_ENV`, `BASE_URL`, `WEBAPP_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the Google OAuth client; redirect URI `{BASE_URL}/api/auth/callback/google`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_SENDER`, `LOG_LEVEL`. Tests also read `APP_SECRET`, `EMAIL_HTTP_HOST`, `EMAIL_HTTP_PORT`.
+- `PORT` is the port the API listens on, `8080` when unset. Only the API's `pnpm test` and `pnpm watch` set it: they run their own server on `8081`, with `BASE_URL` `http://localhost:8081`, so a running `pnpm dev` on `8080` never answers the suite. Production leaves it unset because Caddy proxies to `api:8080`.
+- Web keys in use: `BASE_URL`, `SERVICE_URL` (where Next rewrites `/api/*`).
+- Ask before adding a new env var. Then list it here, and in `infra/prod/.env.example` and `infra/prod/compose.yaml` when production reads it.
+- Never print, commit, or send secret values.
 
 ## Deploy
 
-Every push to `main` runs CI; once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`. Production secrets live only in `.env` on the VPS.
+Every pull request and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
+
+## Git
+
+- Conventional Commits (`feat:`, `fix:`, `chore:`, ...), enforced by commitlint on `commit-msg`.
+- The hooks live in `.husky/`. `pre-commit` runs every test suite and linter; do not use `--no-verify`.
+- Work on a branch, never directly on `main`. Commit or push only when asked. Branch names in use: `M2I29-google-login` (ticket id + slug) and `feat/landing-and-login`.
+- **A pull request opens only after E2E passed.** Commit everything, run `pnpm test:e2e` from the root, and open the PR on that same commit. A passing run is recorded for the commit and its uncommitted changes (`scripts/e2e-gate.sh`); any later commit or edit needs a new run. The hook `.claude/hooks/require-e2e.sh` refuses `gh pr create` and the GitHub MCP tool until then. Say in the PR description that E2E passed.
 
 ## Rules that apply everywhere
 
-- `.env.development` files are committed on purpose and hold local-only values. Never put a real secret in any committed file; ask before adding a new env var and list it in the app's `CLAUDE.md` and `infra/prod/.env.example`.
 - The code is public but not open source: `LICENSE` reserves all rights and every `package.json` says `UNLICENSED`. Do not add an open-source license or change that without the owner asking.
-- Conventional Commits, enforced by commitlint. `pre-commit` runs the test suites and linters; do not use `--no-verify`.
-- Work on a branch; commit or push only when asked.
-- Agent tooling is Claude only: rules in `.claude/rules/`, skills in `.claude/skills/`. Do not add `.cursor/` or `AGENTS.md`.
+- Agent tooling is Claude only: rules in `.claude/rules/`, skills in `.claude/skills/`. Keep agent instructions in this file; do not add `.cursor/` or `AGENTS.md`.
+
+## Working style
+
+- **Ask, never assume.** If the request is ambiguous, underspecified, or open to more than one reading, stop and ask before writing code. A wrong assumption delivered confidently costs far more than one clarifying question.
+- Refine the idea with the user first: restate the task in concrete terms, propose the shape of the solution, and get agreement before implementing.
+- Surface any assumption you could not avoid at the moment you make it, not buried in the diff.
+- Stay within the requested scope, one feature or fix per change. Prefer the simplest working fix over a rewrite. Keep requested work and opportunistic cleanup in separate changes.
+- Keep diffs small and reviewable; explain what changed and why, in plain language.
+- Do not add dependencies without asking; prefer the stdlib or what is installed. Do not invent endpoints, env vars, config keys, or test results.
+- When two reasonable paths have different product consequences, present the trade-off instead of silently picking one.
+
+## Uncertainty
+
+- Say "I found the bug" only when you verified it; otherwise call it a theory. Prefer "I need to verify X" over guessing.
+- Claim a command ran or passed only when it did. State uncertainty plainly rather than behind polished wording.
+
+## Escalation: ask first
+
+- Changing or removing a public API contract (route path, status code, response body), and always call the change out.
+- Editing an applied migration, dropping a column or table, any data-destructive SQL, `compose:down -v`, or rewriting git history.
+- Touching auth, permissions (`apps/api/app/infra/auth/authorization.ts`), session cookies, or password hashing.
+- Adding a dependency, a build step, or a new top-level directory.
+- A task that turns into a refactor, a redesign, or a schema migration that was not requested.
+- Anything that would make a test suite slower or non-deterministic.
+
+## Memory
+
+- Longer-lived project context lives in `docs/` (roadmap and design documents). Keep it updated rather than scattering notes.
+- If a session ends mid-task, write down where it stopped and what comes next instead of leaving the branch to be re-derived.
+- Treat decisions the user has already made in this repo as constraints: do not re-propose a rejected approach later in the session.

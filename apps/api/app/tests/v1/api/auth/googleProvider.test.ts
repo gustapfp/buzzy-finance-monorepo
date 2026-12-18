@@ -51,7 +51,7 @@ describe("Google provider", () => {
 
     expect(parsed.host).toBe("accounts.google.com");
     expect(parsed.searchParams.get("client_id")).toBe("placeholder-google-client-id");
-    expect(parsed.searchParams.get("redirect_uri")).toBe("http://localhost:8080/api/auth/callback/google");
+    expect(parsed.searchParams.get("redirect_uri")).toBe(`${process.env.BASE_URL}/api/auth/callback/google`);
     expect((parsed.searchParams.get("scope") ?? "").split(" ").sort()).toEqual(["email", "openid", "profile"]);
     expect(parsed.searchParams.has("prompt")).toBe(false);
     expect(parsed.searchParams.has("access_type")).toBe(false);
