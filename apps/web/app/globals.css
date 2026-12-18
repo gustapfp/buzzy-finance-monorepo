@@ -1,23 +1,207 @@
 @import "tailwindcss";
 
+/* Tokens from docs/DESIGN/DESING.md §11. Utilities: bg-navy, text-ink, border-line, rounded-tile, … */
 @theme {
-  --color-primary: #f5b800;
-  --color-background-light: #faf6ec;
-  --color-background-dark: #1c1917;
-  --color-charcoal: #1c1917;
-  --font-display: var(--font-space-grotesk), ui-sans-serif, system-ui, sans-serif;
-  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --color-*: initial;
+
+  --color-navy: #1b3a8c;
+  --color-navy-pressed: #132e7f;
+  --color-navy-light: #e6efff;
+  --color-on-navy: #ffffff;
+  --color-on-navy-muted: #dce6ff;
+  --color-sky: #53cdff;
+  --color-sky-text: #006d95;
+  --color-sky-light: #def6ff;
+
+  --color-surface: #ffffff;
+  --color-background: #f4f6fb;
+  --color-background-muted: #eff4fc;
+  --color-line: #e4e8f0;
+  --color-ink: #181b20;
+  --color-text: #52555c;
+  --color-text-muted: #676b73;
+
+  --color-income: #08794b;
+  --color-expense: #c9302c;
+  --color-warning: #875800;
+
+  --color-navy-100: #c3d4f9;
+
+  /* shadcn/ui names, mapped onto the tokens above. `border` is the 1px divider (DESING "line");
+     `input` is the text-field border (DESING "border"). */
+  --color-foreground: #181b20;
+  --color-primary: #1b3a8c;
+  --color-primary-pressed: #132e7f;
+  --color-primary-foreground: #ffffff;
+  --color-secondary: #eff4fc;
+  --color-secondary-foreground: #181b20;
+  --color-card: #ffffff;
+  --color-card-foreground: #181b20;
+  --color-muted: #eff4fc;
+  --color-muted-foreground: #676b73;
+  --color-accent: #e6efff;
+  --color-accent-foreground: #1b3a8c;
+  --color-destructive: #c9302c;
+  --color-border: #e4e8f0;
+  --color-input: #8a8e96;
+  --color-ring: #1b3a8c;
+
+  --font-sans: var(--font-figtree), system-ui, -apple-system, "Segoe UI", sans-serif;
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 24px;
+  --radius-tile: 28%;
+  --radius-pill: 999px;
+
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@utility honeycomb-pattern {
-  background-color: #faf6ec;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='49' viewBox='0 0 28 49'%3E%3Cg fill-rule='evenodd'%3E%3Cg id='hexagons' fill='%23F5B800' fill-opacity='0.05' fill-rule='nonzero'%3E%3Cpath d='M13.99 9.25l13 7.5v15l-13 7.5L1 31.75v-15l12.99-7.5zM3 17.9l10.99-6.34L25 17.9v12.7L13.99 36.94 3 30.6V17.9zM0 15l12.98-7.5V0h2v7.5L28 15v15l-12.98 7.5V45h-2v-7.5L0 30V15zm2 1.15v12.7l11.02 6.34 10.98-6.34V16.15L13.02 9.8 2 16.15zM0 45h2v3.9l11.02 6.34 11-6.34V45h2v5l-13 7.5L0 50v-5z'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+@layer base {
+  *,
+  ::after,
+  ::before {
+    border-color: var(--color-border);
+  }
+
+  html {
+    background: var(--color-background);
+    color: var(--color-ink);
+  }
+
+  body {
+    font-size: 17px;
+    line-height: 25px;
+    letter-spacing: -0.2px;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-navy);
+    outline-offset: 2px;
+  }
 }
 
-.material-symbols-outlined {
-  font-variation-settings:
-    "FILL" 0,
-    "wght" 400,
-    "GRAD" 0,
-    "opsz" 24;
+/* Type scale (§4). Mobile sizes first, desktop from 768px. */
+@layer components {
+  .type-hero {
+    font-size: 40px;
+    line-height: 44px;
+    font-weight: 600;
+    letter-spacing: -1.2px;
+  }
+  .type-title {
+    font-size: 28px;
+    line-height: 34px;
+    font-weight: 600;
+    letter-spacing: -0.6px;
+  }
+  .type-section {
+    font-size: 22px;
+    line-height: 28px;
+    font-weight: 600;
+    letter-spacing: -0.3px;
+  }
+  .type-body-strong {
+    font-size: 17px;
+    line-height: 25px;
+    font-weight: 600;
+    letter-spacing: -0.2px;
+  }
+  .type-caption {
+    font-size: 14px;
+    line-height: 20px;
+    letter-spacing: 0;
+  }
+  .type-label {
+    font-size: 13px;
+    line-height: 18px;
+    font-weight: 600;
+    letter-spacing: 0;
+  }
+  @media (min-width: 768px) {
+    .type-hero {
+      font-size: 48px;
+      line-height: 52px;
+    }
+    .type-title {
+      font-size: 34px;
+      line-height: 40px;
+    }
+  }
+
+  .tabular {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+/* Mascot motion (§8). Off unless the person is fine with motion. */
+@media (prefers-reduced-motion: no-preference) {
+  .axo .axo-gills-left,
+  .axo .axo-gills-right {
+    transform-box: fill-box;
+    animation: axo-sway 3.2s ease-in-out infinite alternate;
+  }
+  .axo .axo-gills-left {
+    transform-origin: 100% 55%;
+  }
+  .axo .axo-gills-right {
+    transform-origin: 0% 55%;
+    animation-direction: alternate-reverse;
+  }
+  .axo .axo-eyes {
+    transform-box: fill-box;
+    transform-origin: 50% 50%;
+    animation: axo-blink 5.5s infinite;
+  }
+  .axo .axo-arm-wave {
+    transform-box: fill-box;
+    transform-origin: 80% 95%;
+    animation: axo-wave 4.8s var(--ease-out-quint) 0.6s infinite;
+  }
+
+  .rise {
+    animation: rise 700ms var(--ease-out-quint) both;
+  }
+}
+
+@keyframes axo-sway {
+  from {
+    transform: rotate(-4deg);
+  }
+  to {
+    transform: rotate(4deg);
+  }
+}
+
+@keyframes axo-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+
+@keyframes axo-wave {
+  0%,
+  40%,
+  100% {
+    transform: rotate(0);
+  }
+  10%,
+  30% {
+    transform: rotate(-14deg);
+  }
+  20% {
+    transform: rotate(6deg);
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
 }

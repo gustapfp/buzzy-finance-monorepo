@@ -21,9 +21,11 @@ const activationTokenFor = async (email: string): Promise<string> => {
   return new URL(link!).searchParams.get("token") ?? "";
 };
 
-test("home page renders", async ({ page }) => {
+test("home page renders and leads to the login page", async ({ page }) => {
   await page.goto("/");
-  await expect(page.getByText("Be Buzzy")).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Seu dinheiro em ordem, sem planilha." })).toBeVisible();
+  await page.getByRole("main").getByRole("link", { name: "Entrar" }).click();
+  await expect(page).toHaveURL(/\/login$/);
 });
 
 test("the API answers on the web origin", async ({ page }) => {
@@ -55,4 +57,25 @@ test("a person signs up, activates by email, logs in and keeps the session cooki
   const me = await page.request.get("/api/v1/user");
   expect(me.status()).toBe(200);
   expect((await me.json()).user.username).toBe(user.username);
+});
+
+test("a person logs in through the login page", async ({ page }) => {
+  const id = randomUUID().replace(/-/g, "").slice(0, 12);
+  const user = { username: `e2e-ui-${id}`, email: `e2e-ui-${id}@test.com`, password: `Pass!${id}` };
+  expect((await page.request.post("/api/v1/user", { data: user })).status()).toBe(201);
+  const token = await activationTokenFor(user.email);
+  expect((await page.request.patch(`/api/v1/user/activate?${new URLSearchParams({ token })}`)).status()).toBe(200);
+
+  await page.goto("/login");
+  await page.getByLabel("E-mail").fill(user.email);
+  await page.getByLabel("Senha").fill("not-the-password");
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page.getByRole("alert")).toContainText("E-mail ou senha incorretos.");
+
+  await page.getByLabel("Senha").fill(user.password);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await expect(page).toHaveURL(/\/inicio$/);
+  await expect(page.getByRole("heading", { level: 1, name: `Olá, ${user.username}` })).toBeVisible();
+  const cookies = await page.context().cookies();
+  expect(cookies.some((c) => c.name.includes("session_token"))).toBe(true);
 });

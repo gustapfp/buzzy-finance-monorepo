@@ -1,6 +1,10 @@
 # Web app (`@buzzy-finance/web`)
 
-Next.js 16 App Router, React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`). Design notes are in `.docs/UI/DESIGN.md`.
+Next.js 16 App Router, React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`). Design system: `docs/DESIGN/DESING.md` (tokens live in `app/globals.css`). Figtree is self-hosted from `app/fonts`, so builds need no network.
+
+A page is built only from a prototype on the Claude Design canvas that the owner validated, always with the `frontend-design` skill and following `DESING.md`: see `.claude/rules/web/pages.md`.
+
+UI primitives are shadcn/ui components in `components/ui` (config in `components.json`, imports via `@/`). They are already restyled to DESING.md (pill buttons, 48px fields, 24px cards with no shadow); add new ones with the shadcn CLI or MCP and restyle them the same way instead of hand-rolling controls.
 
 ## Commands (from this folder, or `pnpm --filter @buzzy-finance/web <script>` from the root)
 

@@ -1,10 +1,140 @@
 {
   "language": "Idioma",
-  "english": "Inglês",
+  "english": "English",
   "portuguese": "Português",
+  "brand": {
+    "home": "Buzzy, página inicial"
+  },
   "comingSoon": {
     "titleAccent": "Be Buzzy",
     "titleRest": "sem a correria",
     "subtitle": "O Buzzy está em desenvolvimento. Estamos organizando as ferramentas de que você precisa para tornar suas finanças produtivas e honestas."
+  },
+  "landing": {
+    "signIn": "Entrar",
+    "inviteOnly": "Acesso por convite",
+    "title": "Seu dinheiro em ordem, sem planilha.",
+    "lead": "O Buzzy lê seus bancos uma vez por dia, sugere a categoria de cada gasto e separa suas economias em ovos. Quando um ovo chega na meta, nasce um filhote.",
+    "inviteNote": "Por enquanto, só para convidados.",
+    "mascotLabel": "Buzzy, o axolote, acenando atrás do cartão",
+    "preview": {
+      "label": "Exemplo do Buzzy: dois gastos para revisar com categoria sugerida e um ovo com 62% da meta.",
+      "queue": "Para revisar",
+      "new": "2 novos",
+      "suggestion": "Sugestão: {{category}}",
+      "rows": [
+        {
+          "name": "Padaria Estrela",
+          "category": "Alimentação",
+          "amount": "− R$ 23,90"
+        },
+        {
+          "name": "Uber",
+          "category": "Transporte",
+          "amount": "− R$ 18,40"
+        }
+      ],
+      "egg": "Ovo · Viagem ao Chile",
+      "eggProgress": "R$ 6.200,00 de R$ 10.000,00",
+      "sample": "Dados de exemplo."
+    },
+    "trust": ["Só leitura: nunca move dinheiro", "Seus dados são só seus", "Apague tudo quando quiser"],
+    "footer": "© 2026 Buzzy Finance"
+  },
+  "login": {
+    "pageTitle": "Entrar",
+    "title": "Que bom ver você de novo.",
+    "lead": "Entre para revisar seus gastos e ver como estão seus ovos.",
+    "mascotLabel": "Buzzy, o axolote, espiando por cima do formulário",
+    "email": "E-mail",
+    "password": "Senha",
+    "showPassword": "Mostrar senha",
+    "hidePassword": "Ocultar senha",
+    "submit": "Entrar",
+    "submitting": "Entrando…",
+    "noAccount": "Ainda não tem conta? Por enquanto, o Buzzy está aberto só para convidados.",
+    "errors": {
+      "emailRequired": "Digite seu e-mail",
+      "emailInvalid": "Digite um e-mail no formato nome@exemplo.com",
+      "passwordRequired": "Digite sua senha",
+      "credentials": "E-mail ou senha incorretos.",
+      "unexpected": "Não foi possível entrar agora. Tente de novo em alguns minutos."
+    },
+    "or": "ou",
+    "google": {
+      "submit": "Entrar com Google",
+      "errors": {
+        "access_denied": "Você cancelou a entrada com o Google.",
+        "email_not_verified": "Sua conta Google não tem um e-mail verificado.",
+        "account_conflict": "Este e-mail já está ligado a outra conta Google.",
+        "not_invited": "Este e-mail ainda não foi convidado para o Buzzy.",
+        "try_again": "Não deu para entrar com o Google. Tente de novo."
+      }
+    }
+  },
+  "dashboard": {
+    "navLabel": "Navegação principal",
+    "nav": {
+      "home": "Início",
+      "statement": "Extrato",
+      "goals": "Metas",
+      "budget": "Orçamento",
+      "profile": "Perfil"
+    },
+    "soon": "Em breve",
+    "greeting": "Olá, {{name}}",
+    "greetingFallback": "Olá",
+    "comingSoon": {
+      "title": "Seu painel está quase pronto",
+      "body": "Estamos construindo o Início: saldo do mês, gastos por categoria, fila de revisão e seus ovos. Assim que estiver pronto, ele aparece aqui."
+    },
+    "mascotLabel": "Buzzy, o axolote, acenando",
+    "next": {
+      "title": "O que vem por aí",
+      "items": [
+        {
+          "title": "Conectar seus bancos",
+          "body": "Ligue sua conta gratuita do MeuPluggy uma vez só."
+        },
+        {
+          "title": "Revisar gastos",
+          "body": "Confirme a categoria de cada gasto com um gesto."
+        },
+        {
+          "title": "Orçamento do mês",
+          "body": "Defina limites e acompanhe cada categoria."
+        },
+        {
+          "title": "Ovos e metas",
+          "body": "Separe suas economias para cada objetivo."
+        }
+      ]
+    },
+    "signOut": "Sair",
+    "signingOut": "Saindo…"
+  },
+  "gate": {
+    "failedTitle": "Não foi possível carregar sua conta",
+    "failedBody": "Confira sua conexão e tente de novo.",
+    "retry": "Tentar de novo"
+  },
+  "welcome": {
+    "eyebrow": "Primeiro acesso",
+    "title": "Boas-vindas ao Buzzy.",
+    "lead": "Sugerimos um nome de usuário a partir do seu e-mail. Mantenha ou escolha outro: por enquanto, não dá para trocar depois.",
+    "mascotLabel": "Buzzy, o axolote, acenando atrás do cartão",
+    "field": "Nome de usuário",
+    "hint": "Até 30 caracteres.",
+    "preview": "No Início",
+    "submit": "Continuar",
+    "saving": "Salvando…",
+    "signedInAs": "Entrou como {{email}}.",
+    "notYou": "Não é você? Sair",
+    "errors": {
+      "required": "Digite um nome de usuário",
+      "tooLong": "Use até {{max}} caracteres",
+      "taken": "Esse nome já está em uso. Escolha outro.",
+      "unexpected": "Não foi possível salvar agora. Tente de novo em alguns minutos."
+    }
   }
 }
