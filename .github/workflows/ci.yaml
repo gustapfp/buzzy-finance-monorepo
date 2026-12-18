@@ -50,35 +50,12 @@ jobs:
       - name: Root files format check
         run: pnpm lint:prettier:check
 
-  e2e:
-    name: E2E · browser → web → api → Postgres
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - run: corepack enable pnpm
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - run: pnpm exec playwright install --with-deps chromium
-      - name: Playwright
-        env:
-          NODE_OPTIONS: --dns-result-order=ipv4first
-        run: pnpm test:e2e
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: playwright-report
-          path: playwright-report/
-          retention-days: 7
-
   deploy:
     name: Deploy to VPS
     # Off until the repository variable DEPLOY_ENABLED is "true" (see infra/prod/README.md).
     # Never runs for pull requests, so code from a fork can't reach the secrets.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
-    needs: [api, web, e2e]
+    needs: [api, web]
     runs-on: ubuntu-latest
     environment: production
     concurrency:

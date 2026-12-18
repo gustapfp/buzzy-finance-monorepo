@@ -52,7 +52,7 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 
 - **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` boots Docker, starts its own API on `:8081` (with a fake of Google's token endpoint), and runs Jest with `--runInBand`. It needs Docker running; if you cannot run it, say so. The suite drops the `public` schema, so a test run clears the dev database.
 - **Web** (`apps/web`): Jest + Testing Library against faked API responses. `tests/` mirrors the app's folders: the test of `app/login/page.tsx` lives in `tests/app/login/`, the test of `components/shared/SessionGate/routes.ts` in `tests/components/shared/SessionGate/`. Shared helpers live in `tests/support/` and are imported as `@/tests/support/...`.
-- **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. `pnpm test:e2e` reuses a running `pnpm dev` outside CI and uses the dev Postgres.
+- **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. CI does not run them: `pnpm test:e2e` runs once, locally, before a pull request is opened (see Git). It reuses a running `pnpm dev` and uses the dev Postgres.
 
 ## API
 
@@ -100,13 +100,14 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 
 ## Deploy
 
-Every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint, plus the browser E2E suite. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
+Every pull request and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
 
 ## Git
 
 - Conventional Commits (`feat:`, `fix:`, `chore:`, ...), enforced by commitlint on `commit-msg`.
 - The hooks live in `.husky/`. `pre-commit` runs every test suite and linter; do not use `--no-verify`.
 - Work on a branch, never directly on `main`. Commit or push only when asked. Branch names in use: `M2I29-google-login` (ticket id + slug) and `feat/landing-and-login`.
+- **A pull request opens only after E2E passed.** Commit everything, run `pnpm test:e2e` from the root, and open the PR on that same commit. A passing run is recorded for the commit and its uncommitted changes (`scripts/e2e-gate.sh`); any later commit or edit needs a new run. The hook `.claude/hooks/require-e2e.sh` refuses `gh pr create` and the GitHub MCP tool until then. Say in the PR description that E2E passed.
 
 ## Rules that apply everywhere
 
