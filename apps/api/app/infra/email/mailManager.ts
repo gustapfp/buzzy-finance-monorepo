@@ -21,7 +21,7 @@ const validateTransporterConnection = async () => {
 
 const sendEmail = async (options: SendEmailOptions) => {
   try {
-    validateTransporterConnection();
+    await validateTransporterConnection();
     const mailInfo = await TRANSPORTER.sendMail({
       from: options.from,
       to: options.to,
