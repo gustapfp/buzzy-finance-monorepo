@@ -4,13 +4,13 @@ Monorepo for the Buzzy Finance web app and its API. This is the one operating ma
 
 ## Layout
 
-| Path            | What it is                                                                                    |
-| --------------- | --------------------------------------------------------------------------------------------- |
-| `apps/api`      | Express 5 + TypeScript REST API, Postgres, Better Auth                                        |
-| `apps/web`      | Next.js 16 (App Router), React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`)           |
-| `e2e`           | Playwright tests that drive a real browser through web → api → Postgres                       |
-| `infra/prod`    | Production stack for the VPS: compose, Caddy, backups, `deploy.sh`                            |
-| `docs`          | Roadmap and design documents, and the longer-lived project context                            |
+| Path         | What it is                                                                          |
+| ------------ | ----------------------------------------------------------------------------------- |
+| `apps/api`   | Express 5 + TypeScript REST API, Postgres, Better Auth                              |
+| `apps/web`   | Next.js 16 (App Router), React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`) |
+| `e2e`        | Playwright tests that drive a real browser through web → api → Postgres             |
+| `infra/prod` | Production stack for the VPS: compose, Caddy, backups, `deploy.sh`                  |
+| `docs`       | Roadmap and design documents, and the longer-lived project context                  |
 
 ## Commands
 
