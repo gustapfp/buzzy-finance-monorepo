@@ -4,7 +4,7 @@ import "@testing-library/jest-dom";
 import LoginRoute from "app/login/page";
 import { I18nProvider } from "components/18nProvider/I18nProvider";
 
-import { type FakeResponse, mockApi, sessionOf, signedOut } from "./support/api";
+import { type FakeResponse, mockApi, sessionOf, signedOut } from "@/tests/support/api";
 
 const mockPush = jest.fn();
 const mockReplace = jest.fn();

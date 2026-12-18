@@ -18,10 +18,10 @@ import { Wordmark } from "../shared/Wordmark/Wordmark";
 /** Where a signed-in person lands: Início, the dashboard. The session gate there takes an unconfirmed username on to Boas-vindas. */
 export const AFTER_LOGIN_PATH = "/inicio";
 
-/** Google sign-in starts here, as a whole-page navigation: never `fetch` it (web-screens.md D2). */
+/** Google sign-in starts here, as a whole-page navigation: never `fetch` it, or the browser cannot follow the redirect to Google. */
 export const GOOGLE_LOGIN_PATH = "/api/v1/session/login/google";
 
-/** The refusal codes the API puts on `/login?error=`. Anything else reads as `try_again` (D3). */
+/** The refusal codes the API puts on `/login?error=`. Anything else reads as `try_again`. */
 const GOOGLE_REFUSALS = ["access_denied", "email_not_verified", "account_conflict", "not_invited", "try_again"];
 
 const googleRefusalMessage = (code: string | null) =>
@@ -188,7 +188,7 @@ export function LoginPage() {
                 <span className="h-px flex-1 bg-line" />
               </div>
 
-              {/* A plain link, not next/link and not fetch: the browser must leave for the API, then Google (D2).
+              {/* A plain link, not next/link and not fetch: the browser must leave for the API, then Google.
                   While the password sign-in is on its way it becomes a disabled button, as the canvas draws it. */}
               {submitting ? (
                 <Button type="button" variant="outline" disabled className="w-full gap-3">

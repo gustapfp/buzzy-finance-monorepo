@@ -28,7 +28,7 @@ const checkSession = async (): Promise<SessionCheck> => {
 
 type SessionGateProps = {
   access: Access;
-  /** The page's own background, shown alone while the check runs (web-screens.md, SessionGate default 1). */
+  /** The page's own background, shown alone while the check runs. */
   tone: "navy" | "light";
   children: ReactNode;
 };
@@ -36,7 +36,7 @@ type SessionGateProps = {
 type GateState = { kind: "checking" } | { decision: GateDecision; user: SessionUser | null; kind: "decided" };
 
 /**
- * Asks `GET /api/v1/user` once and follows the table of D1: show the page, send the person elsewhere,
+ * Asks `GET /api/v1/user` once and follows `decide`: show the page, send the person elsewhere,
  * or, when the check itself fails on a signed-in page, offer to try again.
  */
 export function SessionGate({ access, tone, children }: SessionGateProps) {

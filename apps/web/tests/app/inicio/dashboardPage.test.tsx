@@ -4,7 +4,7 @@ import "@testing-library/jest-dom";
 import InicioRoute from "app/inicio/page";
 import { I18nProvider } from "components/18nProvider/I18nProvider";
 
-import { mockApi, sessionOf, signedOut } from "./support/api";
+import { mockApi, sessionOf, signedOut } from "@/tests/support/api";
 
 const mockReplace = jest.fn();
 jest.mock("next/navigation", () => ({ useRouter: () => ({ replace: mockReplace }) }));

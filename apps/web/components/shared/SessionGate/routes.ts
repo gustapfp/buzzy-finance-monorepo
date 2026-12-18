@@ -1,4 +1,4 @@
-/** The routes the session gate knows about (web-screens.md D1). */
+/** The routes the session gate knows about. */
 export const ROUTES = {
   landing: "/",
   login: "/login",
@@ -27,7 +27,7 @@ export type SessionCheck = { kind: "signedOut" } | { kind: "signedIn"; user: Ses
 
 export type GateDecision = { kind: "show" } | { kind: "redirect"; to: string } | { kind: "retry" };
 
-/** The table of web-screens.md D1, as one pure function so every page follows it the same way. */
+/** Where each page sends each visitor, as one pure function so every page follows it the same way. */
 export const decide = (access: Access, check: SessionCheck): GateDecision => {
   if (check.kind === "failed") {
     return access === "public" ? { kind: "show" } : { kind: "retry" };

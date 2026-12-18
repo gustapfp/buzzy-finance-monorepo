@@ -10,7 +10,7 @@ const user = (confirmed: boolean): SessionCheck => ({
   },
 });
 
-// The table of web-screens.md D1, row by row.
+// Where the gate sends each visitor, row by row.
 describe("session gate decision", () => {
   it.each([
     ["public", { kind: "signedOut" }, { kind: "show" }],

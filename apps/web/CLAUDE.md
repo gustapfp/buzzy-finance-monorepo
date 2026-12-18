@@ -15,6 +15,8 @@ UI primitives are shadcn/ui components in `components/ui` (config in `components
 | Unit/UI tests | `pnpm test` (Jest + Testing Library, `tests/`)  |
 | Lint / format | `pnpm lint:eslint:check` / `pnpm lint:prettier` |
 
+`tests/` mirrors the app's folders: the test of `app/login/page.tsx` lives in `tests/app/login/`, the test of `components/shared/SessionGate/routes.ts` in `tests/components/shared/SessionGate/`. Shared test helpers live in `tests/support/` and are imported as `@/tests/support/...`.
+
 ## Talking to the API
 
 - Call the API with relative URLs (`fetch("/api/v1/user")`). `next.config.mjs` rewrites `/api/*` to `SERVICE_URL` in dev; in production Caddy routes `/api/*` straight to the API container. Same origin is what keeps the `SameSite=Strict` session cookie working.

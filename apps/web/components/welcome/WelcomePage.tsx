@@ -30,8 +30,8 @@ const validate = (username: string): FieldError | undefined => {
 };
 
 /**
- * Boas-vindas: a first Google sign-in keeps or changes its generated username, once (web-screens.md,
- * UsernameConfirmationScreen). The session gate only lets an unconfirmed person in.
+ * Boas-vindas: a first Google sign-in keeps or changes its generated username, once.
+ * The session gate only lets an unconfirmed person in.
  */
 export function WelcomePage() {
   const { t } = useTranslation("common");
