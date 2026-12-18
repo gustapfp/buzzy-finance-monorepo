@@ -14,7 +14,7 @@
     "signIn": "Entrar",
     "inviteOnly": "Acesso por convite",
     "title": "Seu dinheiro em ordem, sem planilha.",
-    "lead": "O Buzzy lê seus bancos uma vez por dia, sugere a categoria de cada gasto e separa suas economias em ovos. Quando um ovo chega na meta, nasce um filhote.",
+    "lead": "O Buzzy lê seus bancos uma vez por dia, sugere a categoria de cada gasto e guarda cada objetivo num ovo. Quando o ovo chega na meta, nasce um filhote.",
     "inviteNote": "Por enquanto, só para convidados.",
     "mascotLabel": "Buzzy, o axolote, acenando atrás do cartão",
     "preview": {
@@ -44,7 +44,7 @@
   "login": {
     "pageTitle": "Entrar",
     "title": "Que bom ver você de novo.",
-    "lead": "Entre para revisar seus gastos e ver como estão seus ovos.",
+    "lead": "Entre para revisar seus gastos e ver como estão suas metas.",
     "mascotLabel": "Buzzy, o axolote, espiando por cima do formulário",
     "email": "E-mail",
     "password": "Senha",
@@ -86,7 +86,7 @@
     "greetingFallback": "Olá",
     "comingSoon": {
       "title": "Seu painel está quase pronto",
-      "body": "Estamos construindo o Início: saldo do mês, gastos por categoria, fila de revisão e seus ovos. Assim que estiver pronto, ele aparece aqui."
+      "body": "Estamos construindo o Início: saldo do mês, gastos por categoria, fila de revisão e suas metas. Assim que estiver pronto, ele aparece aqui."
     },
     "mascotLabel": "Buzzy, o axolote, acenando",
     "next": {
@@ -105,7 +105,7 @@
           "body": "Defina limites e acompanhe cada categoria."
         },
         {
-          "title": "Ovos e metas",
+          "title": "Metas",
           "body": "Separe suas economias para cada objetivo."
         }
       ]

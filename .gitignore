@@ -25,3 +25,5 @@ apps/api/.checks
 playwright-report/
 test-results/
 blob-report/
+.archify
+.claude/skills/security-audit
