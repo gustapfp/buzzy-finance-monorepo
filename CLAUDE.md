@@ -100,7 +100,7 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 
 ## Deploy
 
-Every pull request and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
+Every pull request that is not a draft and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. A draft pull request skips the jobs until it is marked ready for review. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
 
 ## Git
 

@@ -2,6 +2,8 @@ name: CI
 
 on:
   pull_request:
+    # ready_for_review starts the run when a pull request leaves draft, without waiting for a push.
+    types: [opened, synchronize, reopened, ready_for_review]
   push:
     branches: [main]
 
@@ -15,6 +17,8 @@ permissions:
 jobs:
   api:
     name: API · build, test, lint
+    # Draft pull requests are skipped; pushes to main always run.
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,6 +38,7 @@ jobs:
 
   web:
     name: Web · build, test, lint
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
