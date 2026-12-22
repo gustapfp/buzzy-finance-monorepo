@@ -3,6 +3,8 @@ import { expect, test } from "@playwright/test";
 
 // MailCatcher from apps/api/app/infra/docker/docker-compose.yml.
 const MAILCATCHER_URL = "http://localhost:1080";
+// The API's own port: the invite route answers only a request that did not come through a proxy.
+const API_INVITATIONS_URL = "http://localhost:8080/api/v1/invitations";
 
 type CaughtEmail = { id: number; recipients: string[] };
 
@@ -78,4 +80,20 @@ test("a person logs in through the login page", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1, name: `Olá, ${user.username}` })).toBeVisible();
   const cookies = await page.context().cookies();
   expect(cookies.some((c) => c.name.includes("session_token"))).toBe(true);
+});
+
+test("the invite route answers 404 through the web origin and 201 on the API's own port", async ({ page }) => {
+  const id = randomUUID().replace(/-/g, "").slice(0, 12);
+  const email = `e2e-invite-${id}@test.com`;
+
+  const proxied = await page.request.post("/api/v1/invitations", { data: { email } });
+  expect(proxied.status()).toBe(404);
+
+  const direct = await fetch(API_INVITATIONS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  expect(direct.status).toBe(201);
+  expect(await direct.json()).toEqual({ username: `e2e-invite-${id}`, email });
 });

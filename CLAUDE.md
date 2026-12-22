@@ -64,6 +64,7 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 - `pnpm dev` runs the TypeScript directly via `tsx watch`, so a change can work in dev and still break `pnpm build`. Run the build before calling a change done; CI runs it before the tests.
 - Production runs the build from `apps/api/Dockerfile`, not `tsx`. The compiled migrations sit next to `.d.ts` and `.map` files, which `MIGRATIONS_CONFIG.ignorePattern` skips; keep that pattern if you touch the migrations config.
 - `POST /api/v1/migrations` has no auth. In production Caddy answers 404 for it and only `infra/prod/deploy.sh` calls it, from inside the container. Do not expose it some other way.
+- `POST /api/v1/invitations` has no session either, and it is the only way a `users` row is meant to be created. It refuses, in its own code, anything that came through a proxy: it answers 404 unless the TCP peer is loopback and the request has no `Forwarded`, `Via` or `X-Forwarded-*` header (Caddy's 404 is a second layer). Only `infra/prod/invite.sh` calls it in production, from inside the container. A test or E2E flow that needs a user invites it first on the API's own port (`inviteUser` in `apps/api/app/tests/v1/api/utils.ts`, `http://localhost:8080` in E2E), never through the web origin.
 
 ## Web
 

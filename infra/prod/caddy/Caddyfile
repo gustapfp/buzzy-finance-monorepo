@@ -7,6 +7,12 @@
 		respond 404
 	}
 
+	# The invite route has no session either. invite.sh calls it from inside the
+	# api container, and the API itself refuses anything that came through a proxy.
+	handle /api/v1/invitations* {
+		respond 404
+	}
+
 	handle /api/* {
 		reverse_proxy api:8080
 	}

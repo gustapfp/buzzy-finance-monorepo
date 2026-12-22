@@ -14,18 +14,12 @@ import {
   ISO_TIMESTAMP,
   UNAUTHORIZED_BODY,
   FORBIDDEN_BODY,
+  EMAIL_REFUSED_BODY,
 } from "../utils";
 import { Permission, PERMISSIONS } from "infra/auth/authorization";
 import userModel from "api/v1/users/model";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { PermissionError } from "infra/errors/PermissionError";
-
-const EMAIL_REFUSED_BODY = {
-  name: "validation_error",
-  message: "These fields are not valid: email",
-  action: "Fix the provided fields and try again.",
-  status_code: 422,
-};
 
 describe("PUT /v1/user/:username", () => {
   let client: any;

@@ -54,6 +54,12 @@ const createAuth = async () => {
     emailVerification: {
       expiresIn: 900,
       sendVerificationEmail: async ({ user, token }) => {
+        // A pending invitation has no password to activate: only a row with a `credential` account gets a link.
+        // Read through the library's adapter: sign-up calls this inside its transaction, before the account commits.
+        const { internalAdapter } = await (await getAuth()).$context;
+        if (!(await internalAdapter.findCredentialAccount(user.id))) {
+          return;
+        }
         const activationLink = `${process.env.WEBAPP_URL}/register/activate?token=${encodeURIComponent(token)}`;
         await mailManager.sendEmail({
           from: process.env.EMAIL_SENDER || "",

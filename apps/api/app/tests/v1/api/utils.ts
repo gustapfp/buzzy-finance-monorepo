@@ -9,6 +9,7 @@ import type { LoginResponseBody } from "api/v1/session/types";
 const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
 const USERS_ENDPOINT_URL = `${process.env.BASE_URL}/api/v1/user`;
 const SESSION_ENDPOINT_URL = `${process.env.BASE_URL}/api/v1/session`;
+const INVITATIONS_ENDPOINT_URL = `${process.env.BASE_URL}/api/v1/invitations`;
 
 const GOOGLE_START_URL = `${process.env.BASE_URL}/api/v1/session/login/google`;
 const GOOGLE_CALLBACK_URL = `${process.env.BASE_URL}/api/auth/callback/google`;
@@ -66,6 +67,21 @@ export const createUser = async (body: any, withFaker = false) => {
   });
 };
 
+export const sendInvitation = async (
+  body: unknown,
+  { method = "POST", headers = {} }: { method?: string; headers?: Record<string, string> } = {},
+) => {
+  return await fetch(INVITATIONS_ENDPOINT_URL, {
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
+    ...(method === "GET" || method === "HEAD" ? {} : { body: JSON.stringify(body) }),
+  });
+};
+
+export const inviteUser = async (email: string) => {
+  return await sendInvitation({ email });
+};
+
 export const getUserByUsername = async (username: string, cookie?: string, userAgent = "jest-test-agent") => {
   return await fetch(`${USERS_ENDPOINT_URL}/${username}`, {
     method: "GET",
@@ -97,6 +113,20 @@ export const FORBIDDEN_BODY = {
   message: "You can only change your own account.",
   action: "Use the username of the account you are logged in with.",
   status_code: 403,
+};
+
+export const EMAIL_REFUSED_BODY = {
+  name: "validation_error",
+  message: "These fields are not valid: email",
+  action: "Fix the provided fields and try again.",
+  status_code: 422,
+};
+
+export const NOT_FOUND_BODY = {
+  name: "not_found_error",
+  message: "Not found",
+  action: "Check the address and try again.",
+  status_code: 404,
 };
 
 export const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
