@@ -87,13 +87,15 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: stri
         "Use the username of the account you are logged in with.",
       );
     }
+    if (Object.hasOwn(userUpdates, "email")) {
+      throw new ValidationError(null, ["email"]);
+    }
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
     }
-    await newUserIsValid(userUpdates.email, userUpdates.username);
+    await newUserIsValid(undefined, userUpdates.username);
     const nextUsername = userUpdates.username ?? currentUser.username;
-    const nextEmail = (userUpdates.email ?? currentUser.email).toLowerCase();
-    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername, nextEmail]);
+    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername]);
     const updatedUser = result.rows[0];
     if (userUpdates.password) {
       const { hashPassword } = await import("better-auth/crypto");

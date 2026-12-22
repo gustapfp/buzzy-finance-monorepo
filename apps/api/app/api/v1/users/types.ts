@@ -50,7 +50,6 @@ export type UserUpdateParams = {
 
 export type UserUpdateRequestBody = {
   username?: string;
-  email?: string;
   password?: string;
 };
 

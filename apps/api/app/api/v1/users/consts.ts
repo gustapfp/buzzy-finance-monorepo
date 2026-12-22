@@ -29,7 +29,6 @@ export const UPDATE_USER_STATEMENT = `
 UPDATE users
 SET
   username = $2,
-  email = $3,
   updated_at = timezone('utc', now())
 WHERE
   id = $1
