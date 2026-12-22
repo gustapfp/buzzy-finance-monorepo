@@ -37,6 +37,12 @@ describe("PUT /v1/user/:username", () => {
     password: "user1234",
   };
 
+  const otherUser = {
+    username: "user2",
+    email: "user2@gmail.com",
+    password: "user2234",
+  };
+
   beforeAll(async () => {
     await waitForServices();
   });
@@ -242,10 +248,17 @@ describe("PUT /v1/user/:username", () => {
       expect(await response.json()).toEqual(EMAIL_REFUSED_BODY);
     });
 
+    const validationErrorBody = (field: string) => ({
+      name: "validation_error",
+      message: `These fields are not valid: ${field}`,
+      action: "Fix the provided fields and try again.",
+      status_code: 422,
+    });
+
     it("C2 a taken username is refused naming username", async () => {
       const response = await updateUser(seedUser.username, { username: "user2" }, cookie);
       expect(response.status).toBe(422);
-      expect(await response.json()).toEqual({ ...EMAIL_REFUSED_BODY, message: "These fields are not valid: username" });
+      expect(await response.json()).toEqual(validationErrorBody("username"));
     });
 
     it.each([
@@ -254,7 +267,7 @@ describe("PUT /v1/user/:username", () => {
     ])("C2 a password of %s characters is refused naming password", async (_length, password) => {
       const response = await updateUser(seedUser.username, { password }, cookie);
       expect(response.status).toBe(422);
-      expect(await response.json()).toEqual({ ...EMAIL_REFUSED_BODY, message: "These fields are not valid: password" });
+      expect(await response.json()).toEqual(validationErrorBody("password"));
       const oldLogin = await loginUser({ email: seedUser.email, password: seedUser.password });
       expect(oldLogin.status).toBe(200);
     });
@@ -349,12 +362,6 @@ describe("PUT /v1/user/:username", () => {
   });
 
   describe("Session and ownership", () => {
-    const otherUser = {
-      username: "user2",
-      email: "user2@gmail.com",
-      password: "user2234",
-    };
-
     const storedAccount = async (username: string) => {
       const result = await DB.query(
         `SELECT users.username, users.email, users.updated_at, account.password FROM users JOIN account ON account.user_id = users.id WHERE LOWER(users.username) = LOWER($1) AND account.provider_id = 'credential' LIMIT 1;`,
@@ -726,12 +733,6 @@ describe("PUT /v1/user/:username", () => {
         200,
       );
     });
-
-    const otherUser = {
-      username: "user2",
-      email: "user2@gmail.com",
-      password: "user2234",
-    };
 
     const storedState = async (email: string) => {
       const user = await DB.query(
