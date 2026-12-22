@@ -179,6 +179,8 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 
 **Careful.** Better Auth writes Google's display name into `users.username` by default. That name is not unique and not a username. Do not let it through.
 
+**Amended 2026-12-22 by [invite-only.md D2](invite-only.md#d2--only-the-invite-route-creates-a-user).** The callback no longer creates a `users` row: a verified email unknown to `users` is refused with `not_invited` (D4) and writes nothing. The generated username, by the same rule, is made by the invite route, `POST /api/v1/invitations`, when Gustavo invites the email; the first Google return takes that pending row over by D2 and gets `["create:session:own"]` there. Built by [invite-only.task.md](invite-only.task.md) S4 on branch `M2I29-invite-only`.
+
 ### D4 — A refusal writes nothing
 
 **Rule.** A return with no email, with `email_verified` false, with consent denied, or with an invalid state writes nothing on `users`, `account` or `session`. The browser lands on `WEBAPP_URL/login`, with an error code the screen can show.
@@ -188,6 +190,8 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 **Consequence.** No refusal reaches the library's own error page: the library's general error address points at `WEBAPP_URL/login` too, because a missing state never reaches the per-trip one.
 
 **Careful.** The library writes a new person's `users` and `account` rows in one transaction, but attaches and creates the session outside it. A failure after the rule's checks may leave an attached `account` with no session; that is safe, since the person retries and signs in by `sub`.
+
+**Amended 2026-12-22 by [invite-only.md D2](invite-only.md#d2--only-the-invite-route-creates-a-user).** `not_invited` is the fifth code: a verified email that has no `users` row lands on `WEBAPP_URL/login?error=not_invited` and writes nothing. An unverified email with no row still gets `email_not_verified`, which is checked first. Built by [invite-only.task.md](invite-only.task.md) S4 on branch `M2I29-invite-only`.
 
 ### D5 — Fixed paths
 

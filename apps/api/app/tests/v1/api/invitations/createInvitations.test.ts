@@ -138,6 +138,7 @@ describe("an email that already has a row is refused (criterion 6)", () => {
   });
 
   test("the email of a Google-only account is refused", async () => {
+    await inviteUser("bia@test.com");
     await signInWithGoogle({ sub: "sub-bia", email: "bia@test.com", email_verified: true });
     const [before] = await rowsByEmail("bia@test.com");
     const countsBefore = await counts();

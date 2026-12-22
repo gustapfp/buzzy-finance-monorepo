@@ -40,7 +40,12 @@ export type LoginResponseBody = Record<string, never>;
 export type LoginResponse = Response<LoginResponseBody>;
 
 // --- Google sign-in ---
-export type GoogleRefusalCode = "access_denied" | "email_not_verified" | "account_conflict" | "try_again";
+export type GoogleRefusalCode =
+  | "access_denied"
+  | "email_not_verified"
+  | "account_conflict"
+  | "not_invited"
+  | "try_again";
 
 export interface GoogleRedirect {
   location: string;

@@ -352,15 +352,6 @@ const prepareGoogleAttach = async (userId: string, googleAccountId: string): Pro
   }
 };
 
-const grantSignedInPermissions = async (userId: string) => {
-  try {
-    await DB.query(GRANT_PERMISSIONS_IF_EMPTY_STATEMENT, [userId, SIGNED_IN_PERMISSIONS]);
-  } catch (err) {
-    logger.error(err, "Error granting permissions to a Google user");
-    throw err;
-  }
-};
-
 const usernameAlreadyConfirmed = (cause: unknown) =>
   new ConflictError(
     cause,
@@ -413,7 +404,6 @@ const confirmUsername = async (
 
 export const userModel = {
   prepareGoogleAttach,
-  grantSignedInPermissions,
   confirmUsername,
   createUser,
   updateUser,

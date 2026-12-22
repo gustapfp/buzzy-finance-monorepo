@@ -77,7 +77,20 @@ const signUp = () =>
     };
   });
 
-const modes: Record<string, () => Promise<unknown>> = { signIn, buildAuth, login, signUp };
+// Better Auth answers a refused sign-up with a made-up user (its generic duplicate answer), so the caller
+// reads the database, not this result, to see whether a row was written.
+const signUpEmail = async () => {
+  const auth = await getAuth();
+  const email = "probe@test.com";
+  try {
+    await auth.api.signUpEmail({ body: { name: "probeuser", email, password: "Probe!12345" } });
+    return { email, threw: false };
+  } catch (err) {
+    return { email, threw: true, error: err instanceof Error ? err.message : String(err) };
+  }
+};
+
+const modes: Record<string, () => Promise<unknown>> = { signIn, buildAuth, login, signUp, signUpEmail };
 
 const main = async () => {
   const mode = process.argv[2] ?? "";

@@ -3,7 +3,6 @@ import { mailManager } from "infra/email/mailManager";
 import { PERMISSIONS } from "infra/auth/authorization";
 import { SET_USER_PERMISSIONS_STATEMENT } from "api/v1/users/consts";
 import userModel from "api/v1/users/model";
-import { generateUsername } from "api/v1/users/helpers";
 import type { IncomingHttpHeaders } from "http";
 import type { Response } from "express";
 
@@ -151,19 +150,13 @@ const createAuth = async () => {
     databaseHooks: {
       user: {
         create: {
+          // Only the invite route creates a `users` row (docs/ROADMAP/google-login/invite-only.md D1, D2): the library
+          // creates none, in any context. On the Google callback an unverified email keeps its own code.
           before: async (user, ctx) => {
-            if (!isGoogleCallback(ctx)) {
-              return;
-            }
-            if (user.emailVerified !== true) {
+            if (isGoogleCallback(ctx) && user.emailVerified !== true) {
               throw new APIError("FORBIDDEN", { code: "email_not_verified", message: "Google email is not verified" });
             }
-            return { data: { name: await generateUsername(user.email), usernameConfirmedAt: null } };
-          },
-          after: async (user, ctx) => {
-            if (isGoogleCallback(ctx)) {
-              await userModel.grantSignedInPermissions(user.id);
-            }
+            throw new APIError("FORBIDDEN", { code: "not_invited", message: "This email has not been invited" });
           },
         },
       },

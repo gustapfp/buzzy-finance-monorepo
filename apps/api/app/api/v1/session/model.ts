@@ -131,6 +131,7 @@ const GOOGLE_REFUSALS: Record<string, GoogleRefusalCode> = {
   email_not_verified: "email_not_verified",
   account_not_linked: "email_not_verified",
   account_conflict: "account_conflict",
+  not_invited: "not_invited",
 };
 
 const webappURL = () => process.env.WEBAPP_URL ?? process.env.BASE_URL ?? "";

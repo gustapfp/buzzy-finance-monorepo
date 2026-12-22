@@ -11,9 +11,11 @@ import {
   extractSessionCookie,
   googleCallback,
   googleCode,
+  inviteUser,
   listEmails,
   loginUser,
   registerAndActivate,
+  runAuthProbe,
   signInWithGoogle,
   startGoogleLogin,
 } from "../utils";
@@ -126,6 +128,7 @@ describe("PKCE on the Google trip", () => {
   });
 
   test("the token exchange sends the verifier of the challenge", async () => {
+    await inviteUser(ANA_CLAIMS.email);
     const { state, codeChallenge, cookie } = await startGoogleLogin();
 
     const response = await googleCallback({ code: googleCode(ANA_CLAIMS, codeChallenge), state }, cookie);
@@ -135,12 +138,13 @@ describe("PKCE on the Google trip", () => {
   });
 
   test("a code bound to another trip's challenge is refused with try_again", async () => {
+    await inviteUser(ANA_CLAIMS.email);
     const tripA = await startGoogleLogin();
     const tripB = await startGoogleLogin();
     const codeOfB = googleCode(ANA_CLAIMS, tripB.codeChallenge);
 
     expectRefusal(await googleCallback({ code: codeOfB, state: tripA.state }, tripA.cookie), "try_again");
-    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+    expect(await counts()).toEqual({ users: 1, account: 0, session: 0 });
 
     const accepted = await googleCallback({ code: codeOfB, state: tripB.state }, tripB.cookie);
     expect(accepted.headers.get("location")).toBe(WEBAPP_URL);
@@ -178,6 +182,7 @@ describe("Google tokens are not stored", () => {
   });
 
   test("a new Google sign-in stores no token", async () => {
+    await inviteUser(ANA.email);
     const response = await signInWithGoogle(ANA_CLAIMS);
     const row = await accountRow("google");
 
@@ -190,6 +195,7 @@ describe("Google tokens are not stored", () => {
   });
 
   test("a repeat sign-in clears tokens stored in plain text", async () => {
+    await inviteUser(ANA.email);
     await signInWithGoogle(ANA_CLAIMS);
     await client.query(
       "UPDATE account SET access_token = 'plain-access', refresh_token = 'plain-refresh', id_token = 'plain-id' WHERE provider_id = 'google'",
@@ -226,7 +232,10 @@ describe("Google tokens are not stored", () => {
 });
 
 describe("GET /api/auth/callback/google", () => {
-  test("a new verified email gets a user, a Google account and a session", async () => {
+  test("an invited verified email gets its row, a Google account and a session", async () => {
+    await inviteUser("ana@test.com");
+    const invited = await userByEmail("ana@test.com");
+
     const response = await signInWithGoogle({
       sub: "sub-ana",
       email: "ana@test.com",
@@ -240,6 +249,7 @@ describe("GET /api/auth/callback/google", () => {
     expect(response.headers.get("location")).toBe(WEBAPP_URL);
     expect(sessionCookie?.toLowerCase()).toContain("samesite=strict");
     expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
+    expect(user.id).toBe(invited.id);
     expect(user.username).toBe("ana");
     expect(user.username_confirmed_at).toBeNull();
     expect(user.email_verified).toBe(true);
@@ -247,7 +257,41 @@ describe("GET /api/auth/callback/google", () => {
     expect(await accountsOf(user.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
   });
 
-  test("a new Google sign-up sends no email", async () => {
+  test("an uninvited verified email is refused with not_invited and writes nothing", async () => {
+    const response = await signInWithGoogle({
+      sub: "sub-ana",
+      email: "ana@test.com",
+      email_verified: true,
+      name: "Ana Souza",
+    });
+
+    expectRefusal(response, "not_invited");
+    expect(response.headers.get("location")).not.toContain("error_description");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+
+  test("another email than the invited one is refused, and the invited one then gets in", async () => {
+    await inviteUser("ana@test.com");
+    const invited = await userByEmail("ana@test.com");
+
+    const refused = await signInWithGoogle({ sub: "sub-ana", email: "ana.silva@test.com", email_verified: true });
+
+    expectRefusal(refused, "not_invited");
+    expect(await counts()).toEqual({ users: 1, account: 0, session: 0 });
+    expect(await userByEmail("ana@test.com")).toEqual(invited);
+    expect(invited.email_verified).toBe(false);
+    expect(await userByEmail("ana.silva@test.com")).toBeUndefined();
+
+    const accepted = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+
+    expect(accepted.status).toBe(302);
+    expect(accepted.headers.get("location")).toBe(WEBAPP_URL);
+    expect(extractSessionCookie(accepted)).toContain("better-auth.session_token=");
+    expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
+  });
+
+  test("an invited Google sign-in sends no email", async () => {
+    await inviteUser("ana@test.com");
     await deleteAllEmails();
 
     const response = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
@@ -256,25 +300,13 @@ describe("GET /api/auth/callback/google", () => {
     expect(await listEmails()).toEqual([]);
   });
 
-  test("generated username follows the email rule", async () => {
-    await client.query("INSERT INTO users (username, email) VALUES ($1, $2)", ["MariaSilva", "maria@seed.test"]);
-    const fortyCharacters = "abcdefghijklmnopqrstuvwxyz0123456789abcd";
-    const cases: [string, string][] = [
-      ["Gustavo.Pereira+bank@gmail.com", "gustavopereira"],
-      ["gustavo.pereira@other.com", "gustavopereira2"],
-      ["gustavopereira@third.com", "gustavopereira3"],
-      ["maria.silva@test.com", "mariasilva2"],
-      [`${fortyCharacters}@test.com`, fortyCharacters.slice(0, 30)],
-      [`${fortyCharacters}@other.com`, `${fortyCharacters.slice(0, 29)}2`],
-      ["+bank@test.com", "user"],
-      ["joao-silva_99@test.com", "joao-silva_99"],
-    ];
+  test("an uninvited Google sign-in sends no email", async () => {
+    await deleteAllEmails();
 
-    for (const [index, [email, username]] of cases.entries()) {
-      const response = await signInWithGoogle({ sub: `sub-${index}`, email, email_verified: true });
-      expect(response.headers.get("location")).toBe(WEBAPP_URL);
-      expect((await userByEmail(email.toLowerCase())).username).toBe(username);
-    }
+    const response = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
+
+    expectRefusal(response, "not_invited");
+    expect(await listEmails()).toEqual([]);
   });
 
   test("an active account gets Google attached and keeps its password", async () => {
@@ -350,6 +382,7 @@ describe("GET /api/auth/callback/google", () => {
   });
 
   test("the same sub signs in again without changing the user", async () => {
+    await inviteUser("ana@test.com");
     await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
     const before = await userByEmail("ana@test.com");
 
@@ -397,6 +430,7 @@ describe("GET /api/auth/callback/google", () => {
   });
 
   test("an invalid state ends on try_again", async () => {
+    await inviteUser("ana@test.com");
     const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
 
     const forgedStart = await startGoogleLogin();
@@ -405,7 +439,7 @@ describe("GET /api/auth/callback/google", () => {
     const cookielessStart = await startGoogleLogin();
     expectRefusal(await googleCallback({ code, state: cookielessStart.state }), "try_again");
 
-    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+    expect(await counts()).toEqual({ users: 1, account: 0, session: 0 });
 
     const reusedStart = await startGoogleLogin();
     const first = await googleCallback({ code, state: reusedStart.state }, reusedStart.cookie);
@@ -415,6 +449,7 @@ describe("GET /api/auth/callback/google", () => {
   });
 
   test("an expired state ends on try_again", async () => {
+    await inviteUser("ana@test.com");
     const code = googleCode({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
     const age = (seconds: number) =>
       client.query("UPDATE verification SET created_at = now() - make_interval(secs => $1)", [seconds]);
@@ -425,7 +460,7 @@ describe("GET /api/auth/callback/google", () => {
     );
     await age(301);
     expectRefusal(await googleCallback({ code, state: stale.state }, stale.cookie), "try_again");
-    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+    expect(await counts()).toEqual({ users: 1, account: 0, session: 0 });
 
     const fresh = await startGoogleLogin();
     await age(290);
@@ -434,6 +469,7 @@ describe("GET /api/auth/callback/google", () => {
   });
 
   test("a second Google identity on the same email is refused with account_conflict", async () => {
+    await inviteUser("ana@test.com");
     await signInWithGoogle({ sub: "sub-a", email: "ana@test.com", email_verified: true });
     const user = await userByEmail("ana@test.com");
 
@@ -444,16 +480,29 @@ describe("GET /api/auth/callback/google", () => {
     expect(await counts()).toEqual({ users: 1, account: 1, session: 1 });
   });
 
-  test("two simultaneous first returns keep one user", async () => {
+  test("two simultaneous first returns of an invited email keep one user with one Google account", async () => {
+    await inviteUser("ana@test.com");
+    const invited = await userByEmail("ana@test.com");
     const claims = { sub: "sub-ana", email: "ana@test.com", email_verified: true };
     const [first, second] = await Promise.all([signInWithGoogle(claims), signInWithGoogle(claims)]);
     const locations = [first.headers.get("location"), second.headers.get("location")];
 
     expect(await count("users")).toBe(1);
+    expect(await accountsOf(invited.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
     expect(locations).toContain(WEBAPP_URL);
     for (const location of locations) {
       expect([WEBAPP_URL, loginError("try_again")]).toContain(location);
     }
+  });
+
+  test("two simultaneous first returns of an uninvited email create no user", async () => {
+    const claims = { sub: "sub-ana", email: "ana@test.com", email_verified: true };
+    const responses = await Promise.all([signInWithGoogle(claims), signInWithGoogle(claims)]);
+
+    for (const response of responses) {
+      expectRefusal(response, "not_invited");
+    }
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
   });
 
   test("any other failure ends on try_again", async () => {
@@ -569,5 +618,17 @@ describe("GET /api/auth/callback/google", () => {
       expect(response.status).toBe(404);
     }
     expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+  });
+});
+
+describe("Better Auth creates no users row", () => {
+  test("the library's own email sign-up, called in its process, writes nothing", async () => {
+    await deleteAllEmails();
+
+    const result = await runAuthProbe<{ email: string }>("signUpEmail");
+
+    expect(result.email).toBe("probe@test.com");
+    expect(await counts()).toEqual({ users: 0, account: 0, session: 0 });
+    expect(await listEmails()).toEqual([]);
   });
 });

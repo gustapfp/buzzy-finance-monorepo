@@ -9,6 +9,7 @@ import {
   extractSessionCookie,
   getCurrentUser,
   GoogleClaims,
+  inviteUser,
   ISO_TIMESTAMP,
   loginUser,
   registerAndActivate,
@@ -21,6 +22,9 @@ type CurrentUser = { username: string; username_confirmed_at: string | null };
 let client: Client;
 
 const googleUser = async (claims: GoogleClaims) => {
+  if (claims.email !== undefined) {
+    await inviteUser(claims.email);
+  }
   const response = await signInWithGoogle({ email_verified: true, ...claims });
   expect(response.headers.get("location")).toBe(process.env.WEBAPP_URL);
   return extractSessionCookie(response);

@@ -7,6 +7,7 @@ import {
   cleanDatabase,
   extractSessionCookie,
   getCurrentUser,
+  inviteUser,
   ISO_TIMESTAMP,
   loginUser,
   registerAndActivate,
@@ -38,6 +39,7 @@ const currentUserBody = async (cookie: string) => {
 describe("users.username_confirmed_at", () => {
   test("GET user shows username_confirmed_at for both kinds of account", async () => {
     await applyMigrations();
+    await inviteUser("ana@test.com");
     const google = await signInWithGoogle({ sub: "sub-ana", email: "ana@test.com", email_verified: true });
     await registerAndActivate({ username: "bia", email: "bia@test.com", password: "SecurePass!123" });
     const password = await loginUser({ email: "bia@test.com", password: "SecurePass!123" });
