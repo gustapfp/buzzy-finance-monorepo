@@ -29,11 +29,11 @@ export type UserGetByUsernameResponse = Response<UserGetByUsernameResponseBody>;
 
 // --- POST ---
 export interface UserCreateRequestBody {
-  username: string;
-  email: string;
-  password: string;
+  username?: unknown;
+  email?: unknown;
+  password?: unknown;
 }
-export type UserCreateRequest = Request<UserCreateRequestBody>;
+export type UserCreateRequest = Request<Record<string, never>, unknown, UserCreateRequestBody | undefined>;
 
 interface UserCreateResponseBody {
   username: string;

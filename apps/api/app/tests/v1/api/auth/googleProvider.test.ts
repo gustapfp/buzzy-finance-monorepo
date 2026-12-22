@@ -1,36 +1,6 @@
-import { execFile } from "node:child_process";
-import { join } from "node:path";
-import { promisify } from "node:util";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
-import { applyMigrations, cleanDatabase } from "../utils";
-
-const execFileAsync = promisify(execFile);
-const API_ROOT = join(__dirname, "..", "..", "..", "..", "..");
-const TSX = join(API_ROOT, "node_modules", ".bin", "tsx");
-const PROBE = join(__dirname, "authProbe.ts");
-
-type EnvOverrides = Record<string, string | undefined>;
-
-const runProbe = async <T>(mode: string, overrides: EnvOverrides = {}): Promise<T> => {
-  const env: NodeJS.ProcessEnv = { ...process.env, LOG_LEVEL: "silent" };
-  for (const [key, value] of Object.entries(overrides)) {
-    if (value === undefined) {
-      delete env[key];
-    } else {
-      env[key] = value;
-    }
-  }
-  const { stdout } = await execFileAsync(TSX, [PROBE, mode], { cwd: API_ROOT, env });
-  const line = stdout
-    .split("\n")
-    .reverse()
-    .find((l) => l.startsWith("PROBE:"));
-  if (!line) {
-    throw new Error(`probe printed no result: ${stdout}`);
-  }
-  return JSON.parse(line.slice("PROBE:".length)) as T;
-};
+import { applyMigrations, cleanDatabase, runAuthProbe as runProbe } from "../utils";
 
 beforeAll(async () => {
   await waitForServices();

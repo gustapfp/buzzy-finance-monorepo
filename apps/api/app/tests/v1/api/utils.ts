@@ -38,6 +38,31 @@ export const applyMigrationsBefore = async (migration: string): Promise<void> =>
   );
 };
 
+const TSX = join(API_ROOT, "node_modules", ".bin", "tsx");
+const AUTH_PROBE = join(__dirname, "auth", "authProbe.ts");
+
+// Runs authProbe.ts under tsx in a child process with the suite's environment plus the overrides;
+// an override of `undefined` removes that variable.
+export const runAuthProbe = async <T>(mode: string, overrides: Record<string, string | undefined> = {}): Promise<T> => {
+  const env: NodeJS.ProcessEnv = { ...process.env, LOG_LEVEL: "silent" };
+  for (const [key, value] of Object.entries(overrides)) {
+    if (value === undefined) {
+      delete env[key];
+    } else {
+      env[key] = value;
+    }
+  }
+  const { stdout } = await promisify(execFile)(TSX, [AUTH_PROBE, mode], { cwd: API_ROOT, env });
+  const line = stdout
+    .split("\n")
+    .reverse()
+    .find((l) => l.startsWith("PROBE:"));
+  if (!line) {
+    throw new Error(`probe printed no result: ${stdout}`);
+  }
+  return JSON.parse(line.slice("PROBE:".length)) as T;
+};
+
 export const applyMigrations = async (): Promise<void> => {
   const response = await fetch(MIGRATIONS_URL, { method: "POST" });
   if (!response.ok) {
@@ -56,15 +81,24 @@ const createRandomUser = async (): Promise<any> => {
   };
 };
 
-export const createUser = async (body: any, withFaker = false) => {
-  if (withFaker) {
-    body = await createRandomUser();
-  }
+export const signUp = async (body: unknown) => {
   return await fetch(USERS_ENDPOINT_URL, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+};
+
+// Sign-up only completes an invitation, so this invites the email first; its answer is not checked,
+// because an email that already has a row is the case some tests want the sign-up to refuse.
+export const createUser = async (body: any, withFaker = false) => {
+  if (withFaker) {
+    body = await createRandomUser();
+  }
+  if (typeof body?.email === "string") {
+    await inviteUser(body.email);
+  }
+  return await signUp(body);
 };
 
 export const sendInvitation = async (
@@ -127,6 +161,13 @@ export const NOT_FOUND_BODY = {
   message: "Not found",
   action: "Check the address and try again.",
   status_code: 404,
+};
+
+export const NOT_INVITED_BODY = {
+  name: "forbidden",
+  message: "This email has not been invited.",
+  action: "Ask for an invitation and try again.",
+  status_code: 403,
 };
 
 export const ISO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;

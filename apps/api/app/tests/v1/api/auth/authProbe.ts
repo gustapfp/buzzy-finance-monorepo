@@ -26,9 +26,9 @@ const buildAuth = async () => {
   }
 };
 
-// The suite's shared server always has both Google values, so this serves the real /api/v1 router
+// The suite's shared server runs with the suite's environment, so this serves the real /api/v1 router
 // from this process, whose environment the test controls, on a free port.
-const login = async () => {
+const serveV1 = async <T>(run: (baseURL: string) => Promise<T>): Promise<T> => {
   const app = express();
   app.use(express.json());
   app.use("/api/v1", V1Router);
@@ -36,18 +36,48 @@ const login = async () => {
   await new Promise<void>((resolve) => server.once("listening", () => resolve()));
   try {
     const { port } = server.address() as AddressInfo;
-    const response = await fetch(`http://localhost:${port}/api/v1/session/login`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: "probe@test.com", password: "Probe!12345" }),
-    });
-    return { status: response.status };
+    return await run(`http://localhost:${port}/api/v1`);
   } finally {
     server.close();
   }
 };
 
-const modes: Record<string, () => Promise<unknown>> = { signIn, buildAuth, login };
+const login = () =>
+  serveV1(async (baseURL) => {
+    const response = await fetch(`${baseURL}/session/login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email: "probe@test.com", password: "Probe!12345" }),
+    });
+    return { status: response.status };
+  });
+
+const answer = async (response: Response) => ({ status: response.status, body: await response.json() });
+
+const signUp = () =>
+  serveV1(async (baseURL) => {
+    const post = (body: unknown) =>
+      fetch(`${baseURL}/user`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+    return {
+      valid: await answer(await post({ username: "probeuser", email: "probe@test.com", password: "Probe!12345" })),
+      shortPassword: await answer(await post({ username: "probeuser", email: "probe@test.com", password: "short" })),
+      empty: await answer(await post({})),
+      getUser: await answer(await fetch(`${baseURL}/user`)),
+      patchUser: await answer(
+        await fetch(`${baseURL}/user`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ username: "probeuser" }),
+        }),
+      ),
+    };
+  });
+
+const modes: Record<string, () => Promise<unknown>> = { signIn, buildAuth, login, signUp };
 
 const main = async () => {
   const mode = process.argv[2] ?? "";

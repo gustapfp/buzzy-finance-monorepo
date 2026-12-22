@@ -23,6 +23,16 @@ const activationTokenFor = async (email: string): Promise<string> => {
   return new URL(link!).searchParams.get("token") ?? "";
 };
 
+// Sign-up only completes an invitation; the invite goes to the API's own port, never through the web origin.
+const invite = async (email: string) => {
+  const response = await fetch(API_INVITATIONS_URL, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email }),
+  });
+  expect(response.status).toBe(201);
+};
+
 test("home page renders and leads to the login page", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("heading", { level: 1, name: "Seu dinheiro em ordem, sem planilha." })).toBeVisible();
@@ -41,6 +51,7 @@ test("a person signs up, activates by email, logs in and keeps the session cooki
   const id = randomUUID().replace(/-/g, "").slice(0, 12);
   const user = { username: `e2e-${id}`, email: `e2e-${id}@test.com`, password: `Pass!${id}` };
 
+  await invite(user.email);
   const created = await page.request.post("/api/v1/user", { data: user });
   expect(created.status()).toBe(201);
 
@@ -64,6 +75,7 @@ test("a person signs up, activates by email, logs in and keeps the session cooki
 test("a person logs in through the login page", async ({ page }) => {
   const id = randomUUID().replace(/-/g, "").slice(0, 12);
   const user = { username: `e2e-ui-${id}`, email: `e2e-ui-${id}@test.com`, password: `Pass!${id}` };
+  await invite(user.email);
   expect((await page.request.post("/api/v1/user", { data: user })).status()).toBe(201);
   const token = await activationTokenFor(user.email);
   expect((await page.request.patch(`/api/v1/user/activate?${new URLSearchParams({ token })}`)).status()).toBe(200);

@@ -2,6 +2,8 @@ import { DB, DB_POOL } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import {
   createUser,
+  inviteUser,
+  signUp,
   applyMigrations,
   cleanDatabase,
   deleteAllEmails,
@@ -37,7 +39,8 @@ describe("POST /v1/users", () => {
         password: "user1234",
       };
 
-      const userResponse = await createUser(user1);
+      expect((await inviteUser(user1.email)).status).toBe(201);
+      const userResponse = await signUp(user1);
       const userResponseBody = await userResponse.json();
       expect(userResponse.status).toBe(201);
       expect(userResponseBody).toEqual({
@@ -163,7 +166,8 @@ describe("POST /v1/users", () => {
 
     it("C1 signup returns 201 without a cookie and stores an empty permission", async () => {
       const user1 = { username: "user1", email: "User1@gmail.com", password: "user1234" };
-      const userResponse = await createUser(user1);
+      expect((await inviteUser(user1.email)).status).toBe(201);
+      const userResponse = await signUp(user1);
       const userResponseBody = await userResponse.json();
 
       expect(userResponse.status).toBe(201);
@@ -195,7 +199,8 @@ describe("POST /v1/users", () => {
 
     it("C3 signup sends the activation email", async () => {
       const user1 = { username: "user1", email: "User1@gmail.com", password: "user1234" };
-      await createUser(user1);
+      expect((await inviteUser(user1.email)).status).toBe(201);
+      expect((await signUp(user1)).status).toBe(201);
       const emails = await listEmails();
       expect(emails).toHaveLength(1);
       const email = await getLastEmail();
@@ -231,6 +236,7 @@ describe("POST /v1/users", () => {
       ],
     ])("%s", async (_name, duplicate, fields) => {
       await createUser({ username: "user1", email: "user1@gmail.com", password: "user1234" });
+      await inviteUser(duplicate.email);
       await deleteAllEmails();
       const before = await DB.query(`SELECT count(*)::int AS count FROM users`, []);
       const response = await createUser({ ...duplicate, password: "user1234" });
@@ -248,9 +254,10 @@ describe("POST /v1/users", () => {
     });
 
     it("C4 two signups for the same email return one 201 and one 422", async () => {
+      expect((await inviteUser("race@gmail.com")).status).toBe(201);
       const [first, second] = await Promise.all([
-        createUser({ username: "racea", email: "race@gmail.com", password: "user1234" }),
-        createUser({ username: "raceb", email: "Race@gmail.com", password: "user1234" }),
+        signUp({ username: "racea", email: "race@gmail.com", password: "user1234" }),
+        signUp({ username: "raceb", email: "Race@gmail.com", password: "user1234" }),
       ]);
       const bodies = await Promise.all([first.json(), second.json()]);
       const statuses = [first.status, second.status].sort((left, right) => left - right);
@@ -267,6 +274,9 @@ describe("POST /v1/users", () => {
       const stored = await DB.query(`SELECT username FROM users`, []);
       const created = bodies[first.status === 201 ? 0 : 1] as { username: string };
       expect(created.username).toBe(stored.rows[0].username);
+      const accounts = await DB.query(`SELECT provider_id FROM account`, []);
+      expect(accounts.rows).toEqual([{ provider_id: "credential" }]);
+      expect(await listEmails()).toHaveLength(1);
     });
   });
   afterAll(async () => {
