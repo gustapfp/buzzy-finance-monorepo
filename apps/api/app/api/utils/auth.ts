@@ -15,6 +15,9 @@ const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: nul
 const isGoogleCallback = (ctx: HookContext) =>
   typeof ctx?.path === "string" && ctx.path.startsWith("/callback") && ctx.params?.id === "google";
 
+export const activationLink = (token: string) =>
+  `${process.env.WEBAPP_URL}/register/activate?token=${encodeURIComponent(token)}`;
+
 const createAuth = async () => {
   const { betterAuth } = await import("better-auth");
   const { APIError } = await import("better-auth/api");
@@ -54,12 +57,11 @@ const createAuth = async () => {
       expiresIn: 900,
       sendVerificationEmail: async ({ user, token }) => {
         // A pending invitation has no password to activate: only a row with a `credential` account gets a link.
-        // Read through the library's adapter: sign-up calls this inside its transaction, before the account commits.
+        // The resend route reaches this for any email, a pending invitation included.
         const { internalAdapter } = await (await getAuth()).$context;
         if (!(await internalAdapter.findCredentialAccount(user.id))) {
           return;
         }
-        const activationLink = `${process.env.WEBAPP_URL}/register/activate?token=${encodeURIComponent(token)}`;
         await mailManager.sendEmail({
           from: process.env.EMAIL_SENDER || "",
           to: user.email,
@@ -68,7 +70,7 @@ const createAuth = async () => {
             "Olá " +
             user.name +
             ",\n\nPor favor, ative a sua conta clicando no seguinte link:\n\n" +
-            activationLink +
+            activationLink(token) +
             "\n\n Nos vemos logo. Muito Obrigado!",
         });
       },

@@ -6,6 +6,7 @@ import V1Router from "./v1";
 import cookieParser from "cookie-parser";
 import { googleCallbackController } from "./v1/session/controller";
 import { GOOGLE_CALLBACK_PATH } from "./v1/session/consts";
+import { refuseUnlessDirect } from "./v1/invitations/controller";
 
 const app: Express = express();
 
@@ -19,6 +20,9 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   logger.info(`${req.method} ${req.url}`);
   next();
 });
+
+// Ahead of the body parser: a proxied request gets 404 even when its body is not valid JSON.
+app.use("/api/v1/invitations", refuseUnlessDirect);
 
 app.use(express.json());
 

@@ -181,4 +181,3 @@ export const INSERT_CREDENTIAL_ACCOUNT_STATEMENT = `
 INSERT INTO account (account_id, provider_id, user_id, password)
 VALUES ($1, 'credential', $2, $3);
 `;
-export const USERNAME_UNIQUE_CONSTRAINT = "users_username_key";

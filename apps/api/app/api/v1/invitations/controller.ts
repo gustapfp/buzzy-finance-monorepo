@@ -1,7 +1,7 @@
 import type { NextFunction } from "express";
 import invitationModel from "./model";
-import { handleUnexpectedError } from "../utils";
-import { isDirectRequest, routeNotFound } from "./helpers";
+import { handleUnexpectedError, routeNotFound } from "../utils";
+import { isDirectRequest } from "./helpers";
 import type { InvitationCreateRequest, InvitationCreateResponse } from "./types";
 
 export const refuseUnlessDirect = async (

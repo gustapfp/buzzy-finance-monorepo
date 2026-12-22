@@ -1,4 +1,3 @@
-import { NotFoundError } from "infra/errors/NotFoundError";
 import type { ConnectionPeer } from "./types";
 
 const LOOPBACK_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -15,8 +14,6 @@ export const isDirectRequest = ({ remoteAddress, headers }: ConnectionPeer): boo
   remoteAddress !== undefined &&
   LOOPBACK_ADDRESSES.has(remoteAddress) &&
   !Object.keys(headers).some((name) => isForwardingHeader(name));
-
-export const routeNotFound = () => new NotFoundError(null, "Not found", "Check the address and try again.");
 
 export const emailIsValid = (email: unknown): email is string =>
   typeof email === "string" && email.length <= EMAIL_MAX_LENGTH && EMAIL_PATTERN.test(email);

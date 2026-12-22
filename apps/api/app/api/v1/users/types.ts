@@ -53,12 +53,7 @@ export type UserUpdateRequestBody = {
   password?: string;
 };
 
-export type UserUniqueFields = {
-  email?: string;
-  username?: string;
-};
-
-export type UserUpdateRequest = Request<UserUpdateParams, unknown, UserUpdateRequestBody>;
+export type UserUpdateRequest = Request<UserUpdateParams, unknown, UserUpdateRequestBody | undefined>;
 
 export type UserUpdateSession = {
   userId: string;

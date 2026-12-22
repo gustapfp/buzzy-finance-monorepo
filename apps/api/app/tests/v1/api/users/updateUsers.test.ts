@@ -255,6 +255,17 @@ describe("PUT /v1/user/:username", () => {
       expect(await response.json()).toEqual(validationErrorBody("username"));
     });
 
+    it("A request with no JSON body is refused naming body, not with a 500", async () => {
+      const response = await fetch(`${process.env.BASE_URL}/api/v1/user/${seedUser.username}`, {
+        method: "PUT",
+        headers: { "Content-Type": "text/plain", "User-Agent": "jest-test-agent", Cookie: cookie },
+        body: "email=attacker@gmail.com",
+      });
+
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual(validationErrorBody("body"));
+    });
+
     it.each([
       ["7", "a".repeat(7)],
       ["129", "a".repeat(129)],

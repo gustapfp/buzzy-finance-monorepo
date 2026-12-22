@@ -220,6 +220,17 @@ describe("a request that did not come straight from the API's machine gets 404 (
     expect(await response.json()).toEqual(NOT_FOUND_BODY);
   });
 
+  test("a body that is not JSON through a proxy answers 404, not the parser's 400", async () => {
+    const response = await fetch(`${process.env.BASE_URL}/api/v1/invitations`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Forwarded-For": "1.2.3.4" },
+      body: "{not json",
+    });
+
+    expect(response.status).toBe(404);
+    expect(await response.json()).toEqual(NOT_FOUND_BODY);
+  });
+
   test("the same email sent directly afterwards answers 201", async () => {
     await sendInvitation({ email: "ana@test.com" }, { headers: { "X-Forwarded-For": "127.0.0.1" } });
 

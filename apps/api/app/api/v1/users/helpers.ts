@@ -3,21 +3,6 @@ import { BaseError } from "infra/errors/BaseError";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { libraryStatusCode } from "api/utils/auth";
-import type { UserUniqueFields } from "./types";
-
-const thisEmailAlreadyExits = async (email: string): Promise<boolean> => {
-  const statement = `
-  SELECT email
-  FROM USERS
-  WHERE
-    LOWER(email) = LOWER($1);
-  `;
-  const queryResponse = await DB.query(statement, [email]);
-  if (queryResponse.rows.length > 0) {
-    return true;
-  }
-  return false;
-};
 
 const thisUsernameAlreadyExits = async (username: string) => {
   const statement = `
@@ -63,21 +48,10 @@ export const generateUsername = async (email: string): Promise<string> => {
 export const usernameIsValid = (username: unknown): username is string =>
   typeof username === "string" && username.length >= 1 && username.length <= USERNAME_MAX_LENGTH;
 
-export const takenFields = async (email?: string, username?: string): Promise<string[]> => {
-  const [emailExists, usernameExists] = await Promise.all([
-    email ? thisEmailAlreadyExits(email) : Promise.resolve(false),
-    username ? thisUsernameAlreadyExits(username) : Promise.resolve(false),
-  ]);
-  return [emailExists ? "email" : "", usernameExists ? "username" : ""].filter((field) => field !== "");
-};
-
-export const newUserIsValid = async ({ email, username }: UserUniqueFields) => {
-  const fields = await takenFields(email, username);
-  if (fields.length > 0) {
-    throw new ValidationError("Fields already exists in database.", fields);
+export const assertUsernameIsFree = async (username?: string) => {
+  if (username && (await thisUsernameAlreadyExits(username))) {
+    throw new ValidationError("Fields already exists in database.", ["username"]);
   }
-
-  return true;
 };
 
 export const passwordLengthIsValid = (password: string) => {
