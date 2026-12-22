@@ -136,24 +136,26 @@ erDiagram
   categories ||--o{ budgets : limits
   users ||--o{ investments : owns
   asset_classes ||--o{ investments : groups
+  investments ||--o{ investment_positions : "adds up"
+  pluggy_items |o--o{ investment_positions : feeds
   transactions |o--o| transfers : "is a leg of"
   investments |o--o{ egg_allocations : "marked by"
   bank_accounts |o--o{ egg_allocations : "marked by"
   eggs ||--o{ egg_allocations : collects
 ```
 
-| Record                                                             | Role                                                                    | New? | Detail in                             |
-| ------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---- | ------------------------------------- |
-| `pluggy_connections`, `pluggy_items`                               | A person's credentials and their banks                                  | new  | [PluggyConnection](#pluggyconnection) |
-| `notifications`                                                    | In-app notices, written by several slices                               | new  | [PluggyConnection](#pluggyconnection) |
-| `categories`, `tags`, `classification_rules`, `category_templates` | How a person organises spending                                         | new  | [Category](#category)                 |
-| `bank_accounts`, `transactions`, `transaction_parts`               | The ledger                                                              | new  | [Transaction](#transaction)           |
-| `balance_snapshots`                                                | One balance a day per account, and per investment once Investment ships | new  | [Transaction](#transaction)           |
-| `transfers`                                                        | Two transactions that are one movement between own accounts             | new  | [Transfer](#transfer)                 |
-| `budgets`                                                          | Monthly limit of a category                                             | new  | [Budget](#budget)                     |
-| `recurrences`                                                      | Spending expected every month                                           | new  | [Recurrence](#recurrence)             |
-| `investments`, `asset_classes`, `investment_movements`             | The portfolio                                                           | new  | [Investment](#investment)             |
-| `eggs`, `egg_allocations`                                          | Amounts of investments and accounts marked for a purpose                | new  | [Egg](#egg)                           |
+| Record                                                                         | Role                                                                    | New? | Detail in                             |
+| ------------------------------------------------------------------------------ | ----------------------------------------------------------------------- | ---- | ------------------------------------- |
+| `pluggy_connections`, `pluggy_items`                                           | A person's credentials and their banks                                  | new  | [PluggyConnection](#pluggyconnection) |
+| `notifications`                                                                | In-app notices, written by several slices                               | new  | [PluggyConnection](#pluggyconnection) |
+| `categories`, `tags`, `classification_rules`, `category_templates`             | How a person organises spending                                         | new  | [Category](#category)                 |
+| `bank_accounts`, `transactions`, `transaction_parts`                           | The ledger                                                              | new  | [Transaction](#transaction)           |
+| `balance_snapshots`                                                            | One balance a day per account, and per investment once Investment ships | new  | [Transaction](#transaction)           |
+| `transfers`                                                                    | Two transactions that are one movement between own accounts             | new  | [Transfer](#transfer)                 |
+| `budgets`                                                                      | Monthly limit of a category                                             | new  | [Budget](#budget)                     |
+| `recurrences`                                                                  | Spending expected every month                                           | new  | [Recurrence](#recurrence)             |
+| `investments`, `investment_positions`, `asset_classes`, `investment_movements` | The portfolio                                                           | new  | [Investment](#investment)             |
+| `eggs`, `egg_allocations`                                                      | Amounts of investments and accounts marked for a purpose                | new  | [Egg](#egg)                           |
 
 ### Vocabulary
 
@@ -166,6 +168,7 @@ erDiagram
 | **Free amount**  | The balance of an investment or account minus everything marked into eggs                                                                                              |
 | **Leg**          | One of the two transactions of a transfer: the debit or the credit                                                                                                     |
 | **Asset class**  | The person's grouping of investments (Renda fixa, Ações). The design system calls it asset type                                                                        |
+| **Position**     | One deposit or holding as Pluggy returns it. Positions of the same product add up to one investment                                                                    |
 | **Category set** | A person's categories, etiquetas and rules. A published copy is a row of `category_templates`                                                                          |
 
 ### Heavier alternative
@@ -227,7 +230,7 @@ These are the decisions that are hard to reverse. Slices cite them by code and n
 
 **Rule.** A transaction belongs to the calendar month of its date in the America/Sao_Paulo timezone. Whether Pluggy calls it pending or posted changes nothing. A transaction dated in the future counts only once its date arrives.
 
-**Consequence.** A card purchase counts in the month it was made, and each instalment in its own month.
+**Consequence.** A card purchase counts in the month it was made, and each instalment in its own month. An instalment paid early counts in the month it was paid early, because that is the date the bank gives it.
 
 ### D7 — Reviews are final
 
@@ -368,16 +371,18 @@ New records `categories`, `tags`, `classification_rules`, `category_templates`.
 
 **Behaviour**
 
-| Situation                                                                                     | What happens                                                                                                |
-| --------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| First sync                                                                                    | Up to 12 months arrive. Transactions dated before that month go to History; the rest go to the review queue |
-| A known Pluggy id comes back changed (pending to posted, new description)                     | The same Buzzy transaction is updated; parts and review stay                                                |
-| A new Pluggy id has the account, date, amount and description of one Pluggy stopped returning | The pointer is replaced; parts and review stay                                                              |
-| Pluggy stops returning a transaction and nothing matches                                      | Marked Removed: out of totals and queue, kept in the table, restored if it returns                          |
-| A transaction is dated in the future (an instalment)                                          | Stored as Upcoming: not counted and not queued until its date                                               |
-| A new item id is added for a bank already connected                                           | Its accounts re-attach to the existing ones by type and number; history is not duplicated                   |
-| Pluggy fails while an item is being read                                                      | Nothing of that item is written                                                                             |
-| Every successful sync                                                                         | One balance snapshot per account. A missed day cannot be rebuilt later                                      |
+| Situation                                                                                     | What happens                                                                                                                                     |
+| --------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| First sync                                                                                    | Up to 12 months arrive. Transactions dated before that month go to History; the rest go to the review queue                                      |
+| A known Pluggy id comes back changed (pending to posted, new description)                     | The same Buzzy transaction is updated; parts and review stay                                                                                     |
+| A new Pluggy id has the account, date, amount and description of one Pluggy stopped returning | The pointer is replaced; parts and review stay                                                                                                   |
+| Two transactions have the same account, date, amount and description but different Pluggy ids | Both are kept and both count. When their ids change, each new id takes over one old row, never the same row twice                                |
+| Pluggy stops returning a transaction and nothing matches                                      | Marked Removed: out of totals and queue, kept in the table, restored if it returns                                                               |
+| A transaction is dated in the future (an instalment)                                          | Stored as Upcoming: not counted and not queued until its date                                                                                    |
+| A new item id is added for a bank already connected                                           | Its accounts re-attach to the existing ones by type, number and name; history is not duplicated                                                  |
+| Pluggy fails while an item is being read                                                      | Nothing of that item is written                                                                                                                  |
+| Every successful sync                                                                         | One balance snapshot per account. A missed day cannot be rebuilt later                                                                           |
+| A person has several accounts at one institution (BTG Banking and BTG Investimentos)          | Stored as separate accounts, so a move between them is seen as a transfer. Screens show one entry for the institution with the balances added up |
 
 **Contract**
 
@@ -637,14 +642,15 @@ New record `recurrences`, whose status is suggested, confirmed, dismissed or end
 
 **Behaviour**
 
-| Situation                                                                                             | What happens                                                                                                               |
-| ----------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| An asset arrives from sync                                                                            | It gets a suggested class from Pluggy's type: Renda fixa, Ações, Fundos imobiliários, Internacional, Cripto or Previdência |
-| The person changes an asset's class or creates a class                                                | It holds on every later sync                                                                                               |
-| An asset arrives with a new Pluggy id and the institution, name and type of one that stopped arriving | The pointer is replaced; its class and egg marks stay                                                                      |
-| An asset is fully withdrawn, or stops arriving and nothing matches                                    | It leaves the portfolio and is kept for history; its balance becomes zero                                                  |
-| An asset typed by hand                                                                                | The person keeps its balance up to date; it is never synced                                                                |
-| Every successful sync                                                                                 | One balance snapshot per asset. Net worth includes investments from that day on                                            |
+| Situation                                                                                   | What happens                                                                                                                                   |
+| ------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| Positions arrive with the same institution, name and rate (several CDBs at 100% of the CDI) | They are one investment whose balance is their sum. The same name at another rate is another investment                                        |
+| An investment arrives for the first time                                                    | It gets a suggested class from Pluggy's type: Renda fixa, Ações, Fundos imobiliários, Internacional, Cripto or Previdência                     |
+| The person changes an asset's class or creates a class                                      | It holds on every later sync                                                                                                                   |
+| A position's Pluggy id changes, or a deposit is added or withdrawn                          | The investment's balance follows its positions; its class and egg marks stay                                                                   |
+| Every position of an investment is withdrawn or stops arriving                              | It leaves the portfolio and is kept for history; its balance becomes zero. It returns with its class and egg marks if a position arrives again |
+| An asset typed by hand                                                                      | The person keeps its balance up to date; it is never synced                                                                                    |
+| Every successful sync                                                                       | One balance snapshot per asset. Net worth includes investments from that day on                                                                |
 
 **Contract**
 
@@ -654,11 +660,12 @@ New record `recurrences`, whose status is suggested, confirmed, dismissed or end
 
 **Data**
 
-New records `investments`, `asset_classes`, `investment_movements`.
+New records `investments`, `investment_positions`, `asset_classes`, `investment_movements`.
 
-| Field or constraint                | What it means                              |
-| ---------------------------------- | ------------------------------------------ |
-| `investments.pluggy_investment_id` | Replaceable pointer; null on a typed asset |
+| Field or constraint                                                     | What it means                                                          |
+| ----------------------------------------------------------------------- | ---------------------------------------------------------------------- |
+| One synced investment per person, institution, name, rate and rate type | The product. Class, eggs and snapshots point here, never at a position |
+| `investment_positions.pluggy_investment_id`                             | Replaceable pointer. A typed asset has no positions                    |
 
 **Spike**
 
@@ -669,6 +676,20 @@ New records `investments`, `asset_classes`, `investment_movements`.
   - Are card purchases on the open bill returned, and with which status?
   - Does a transaction carry the payer's and the receiver's document number? It decides the alternative in Transfer.
 - It stops after one afternoon, or when the five answers are written here.
+- Read on 2026-12-22 through the Pluggy Passport MCP, on Nubank and BTG Pactual items. The MCP hides some API fields, so two answers and a half are still missing and O1 stays open.
+
+| Question                        | Answer                                                                                                                             |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| Investments and movements       | Positions arrive from both banks: CDB, LCA, Tesouro, stocks, real estate funds, ETF. Movements: not visible, needs the API         |
+| Current transactions endpoint   | Not visible, needs the API before 2026-12-31                                                                                       |
+| Sign of a bank-account debit    | Negative. A card purchase is positive. D3 holds: read `type`, not the sign                                                         |
+| Open bill                       | Returned as `PENDING`, on both banks. Future instalments too, with their future date; BTG does not write "2/10" in the description |
+| Payer's and receiver's document | Not visible, needs the API. Nubank writes the other party's name in the description; BTG writes only "Pix"                         |
+
+- Also seen, not decided yet:
+  - Transactions carry a category, often wrong. The pricing page says MeuPluggy has none; confirm on the API.
+  - An item can update in part: Nubank's card data stopped at the monthly Open Finance limit while its transactions kept arriving. No slice says what the person sees.
+  - The caixinha's name is not returned, so two caixinhas at the same rate are one investment.
 - How movements are classified is decided once the spike shows which movement types arrive.
 
 ---
