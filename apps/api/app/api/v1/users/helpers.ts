@@ -3,6 +3,7 @@ import { BaseError } from "infra/errors/BaseError";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { libraryStatusCode } from "api/utils/auth";
+import type { UserUniqueFields } from "./types";
 
 const thisEmailAlreadyExits = async (email: string): Promise<boolean> => {
   const statement = `
@@ -70,7 +71,7 @@ export const takenFields = async (email?: string, username?: string): Promise<st
   return [emailExists ? "email" : "", usernameExists ? "username" : ""].filter((field) => field !== "");
 };
 
-export const newUserIsValid = async (email?: string, username?: string) => {
+export const newUserIsValid = async ({ email, username }: UserUniqueFields) => {
   const fields = await takenFields(email, username);
   if (fields.length > 0) {
     throw new ValidationError("Fields already exists in database.", fields);

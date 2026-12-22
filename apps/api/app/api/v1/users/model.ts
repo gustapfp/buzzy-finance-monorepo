@@ -174,7 +174,7 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: stri
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
     }
-    await newUserIsValid(undefined, userUpdates.username);
+    await newUserIsValid({ username: userUpdates.username });
     const nextUsername = userUpdates.username ?? currentUser.username;
     const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername]);
     const updatedUser = result.rows[0];
