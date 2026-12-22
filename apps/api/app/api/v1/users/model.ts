@@ -1,7 +1,9 @@
 import { DB, DB_POOL } from "infra/database/database";
-import { newUserIsValid, passwordLengthIsValid, takenFields, usernameIsValid } from "./helpers";
+import { assertUsernameIsFree, passwordLengthIsValid, usernameIsValid } from "./helpers";
+import { routeNotFound } from "../utils";
+import { USERNAME_UNIQUE_CONSTRAINT, uniqueViolationOf } from "infra/database/uniqueViolation";
 import { logger } from "api/utils/logger";
-import { libraryStatusCode } from "api/utils/auth";
+import { activationLink, libraryStatusCode } from "api/utils/auth";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { InternalServerError } from "infra/errors/InternalServerError";
@@ -33,6 +35,10 @@ import {
   GRANT_PERMISSIONS_IF_EMPTY_STATEMENT,
   GET_OTHER_USER_WITH_USERNAME_STATEMENT,
   CONFIRM_USERNAME_STATEMENT,
+  LOCK_USER_BY_EMAIL_STATEMENT,
+  GET_ANY_ACCOUNT_BY_USER_ID_STATEMENT,
+  COMPLETE_INVITATION_STATEMENT,
+  INSERT_CREDENTIAL_ACCOUNT_STATEMENT,
 } from "./consts";
 import { PERMISSIONS, Permission, isValidPermission } from "infra/auth/authorization";
 import { ConflictError } from "infra/errors/ConflictError";
@@ -40,36 +46,104 @@ import { PermissionError } from "infra/errors/PermissionError";
 import { ForbiddenError } from "infra/errors/ForbiddenError";
 import { UnauthorizedError } from "infra/errors/UnauthorizedError";
 
-const createUser = async (user: UserCreateRequestBody) => {
+const notInvited = () =>
+  new ForbiddenError(null, "This email has not been invited.", "Ask for an invitation and try again.");
+
+// Holds the row's lock while it checks and writes, so a second sign-up for the same invitation waits and then
+// sees the first one's account. A row is completed only while it is a pending invitation: no account of any
+// provider and an unverified email.
+const completeInvitation = async (email: unknown, username: unknown, password: string): Promise<User> => {
+  const client = await DB_POOL.connect();
   try {
-    passwordLengthIsValid(user.password);
-    await newUserIsValid(user.email, user.username);
-    const auth = await getAuth();
-    const created = await auth.api.signUpEmail({
-      body: {
-        name: user.username,
-        email: user.email,
-        password: user.password,
-      },
-    });
-    const stored = await findOneByEmail(user.email);
-    if (created.user.id !== stored.id) {
-      throw new ValidationError(null, ["email"]);
+    await client.query("BEGIN");
+    const locked = typeof email === "string" ? await client.query(LOCK_USER_BY_EMAIL_STATEMENT, [email]) : undefined;
+    const user: User | undefined = locked?.rows[0];
+    if (!user) {
+      throw notInvited();
     }
+    const account = await client.query(GET_ANY_ACCOUNT_BY_USER_ID_STATEMENT, [user.id]);
+    const pending = !user.email_verified && account.rows.length === 0;
+    const fields = pending ? [] : ["email"];
+    if (!usernameIsValid(username)) {
+      fields.push("username");
+    } else {
+      const holder = pending
+        ? await client.query(GET_OTHER_USER_WITH_USERNAME_STATEMENT, [username, user.id])
+        : await client.query(GET_USER_BY_USERNAME_STATEMENT, [username]);
+      if (holder.rows.length > 0) {
+        fields.push("username");
+      }
+    }
+    if (fields.length > 0) {
+      throw new ValidationError(null, fields);
+    }
+    const { hashPassword } = await import("better-auth/crypto");
+    const hash = await hashPassword(password);
+    const completed = await client.query(COMPLETE_INVITATION_STATEMENT, [user.id, username]);
+    await client.query(INSERT_CREDENTIAL_ACCOUNT_STATEMENT, [user.id, user.id, hash]);
+    await client.query("COMMIT");
+    return completed.rows[0];
+  } catch (err) {
+    await client.query("ROLLBACK");
+    const constraint = uniqueViolationOf(err);
+    if (constraint === USERNAME_UNIQUE_CONSTRAINT) {
+      throw new ValidationError(err, ["username"]);
+    }
+    if (constraint !== undefined) {
+      throw new ValidationError(err, ["email"]);
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
+// Sent after the commit: the hook in api/utils/auth.ts sends only to a row whose credential account it can see.
+// The library's own resend is not used, because it pads every answer to at least 500 ms.
+const sendActivationEmail = async (user: User) => {
+  const auth = await getAuth();
+  const { createEmailVerificationToken } = await import("better-auth/api");
+  const { secret } = await auth.$context;
+  const token = await createEmailVerificationToken(
+    secret,
+    user.email,
+    undefined,
+    auth.options.emailVerification.expiresIn,
+  );
+  await auth.options.emailVerification.sendVerificationEmail({
+    user: {
+      id: user.id,
+      email: user.email,
+      name: user.username,
+      emailVerified: user.email_verified,
+      image: null,
+      createdAt: user.created_at,
+      updatedAt: user.updated_at,
+    },
+    url: activationLink(token),
+    token,
+  });
+};
+
+const createUser = async (body: UserCreateRequestBody | undefined) => {
+  try {
+    if (process.env.NODE_ENV !== "local") {
+      throw routeNotFound();
+    }
+    const password = body?.password;
+    if (typeof password !== "string") {
+      throw new ValidationError(null, ["password"]);
+    }
+    passwordLengthIsValid(password);
+    const user = await completeInvitation(body?.email, body?.username, password);
+    await sendActivationEmail(user);
     return {
-      username: stored.username,
-      created_at: stored.created_at.toISOString(),
-      updated_at: stored.updated_at.toISOString(),
+      username: user.username,
+      created_at: user.created_at.toISOString(),
+      updated_at: user.updated_at.toISOString(),
     };
   } catch (err) {
     logger.error({ err, statusCode: libraryStatusCode(err) }, "Error creating user");
-    if (err instanceof ValidationError || err instanceof NotFoundError) {
-      throw err;
-    }
-    const fields = await takenFields(user.email, user.username);
-    if (fields.length > 0) {
-      throw new ValidationError(err, fields);
-    }
     if (err instanceof BaseError) {
       throw err;
     }
@@ -77,7 +151,11 @@ const createUser = async (user: UserCreateRequestBody) => {
   }
 };
 
-const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: string, session: UserUpdateSession) => {
+const updateUser = async (
+  userUpdates: UserUpdateRequestBody | undefined,
+  pathUsername: string,
+  session: UserUpdateSession,
+) => {
   try {
     const currentUser = await findSessionUser(session.userId);
     if (currentUser.username.toLowerCase() !== pathUsername.toLowerCase()) {
@@ -87,13 +165,18 @@ const updateUser = async (userUpdates: UserUpdateRequestBody, pathUsername: stri
         "Use the username of the account you are logged in with.",
       );
     }
+    if (userUpdates === undefined) {
+      throw new ValidationError(null, ["body"]);
+    }
+    if (Object.hasOwn(userUpdates, "email")) {
+      throw new ValidationError(null, ["email"]);
+    }
     if (userUpdates.password !== undefined) {
       passwordLengthIsValid(userUpdates.password);
     }
-    await newUserIsValid(userUpdates.email, userUpdates.username);
+    await assertUsernameIsFree(userUpdates.username);
     const nextUsername = userUpdates.username ?? currentUser.username;
-    const nextEmail = (userUpdates.email ?? currentUser.email).toLowerCase();
-    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername, nextEmail]);
+    const result = await DB.query(UPDATE_USER_STATEMENT, [currentUser.id, nextUsername]);
     const updatedUser = result.rows[0];
     if (userUpdates.password) {
       const { hashPassword } = await import("better-auth/crypto");
@@ -228,7 +311,6 @@ const setUserPermissions = async (username: string, permissions: Permission[]): 
 };
 
 const SIGNED_IN_PERMISSIONS: Permission[] = [PERMISSIONS.CREATE_OWN_SESSION];
-const UNIQUE_VIOLATION = "23505";
 
 const takeOverUnactivatedUser = async (userId: string) => {
   const client = await DB_POOL.connect();
@@ -269,15 +351,6 @@ const prepareGoogleAttach = async (userId: string, googleAccountId: string): Pro
   }
 };
 
-const grantSignedInPermissions = async (userId: string) => {
-  try {
-    await DB.query(GRANT_PERMISSIONS_IF_EMPTY_STATEMENT, [userId, SIGNED_IN_PERMISSIONS]);
-  } catch (err) {
-    logger.error(err, "Error granting permissions to a Google user");
-    throw err;
-  }
-};
-
 const usernameAlreadyConfirmed = (cause: unknown) =>
   new ConflictError(
     cause,
@@ -306,7 +379,7 @@ const confirmUsername = async (
     try {
       result = await DB.query(CONFIRM_USERNAME_STATEMENT, [userId, username]);
     } catch (err) {
-      if (typeof err === "object" && err !== null && "code" in err && err.code === UNIQUE_VIOLATION) {
+      if (uniqueViolationOf(err) !== undefined) {
         throw new ValidationError(err, ["username"]);
       }
       throw err;
@@ -330,7 +403,6 @@ const confirmUsername = async (
 
 export const userModel = {
   prepareGoogleAttach,
-  grantSignedInPermissions,
   confirmUsername,
   createUser,
   updateUser,

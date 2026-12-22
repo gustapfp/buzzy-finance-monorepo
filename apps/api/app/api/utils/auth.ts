@@ -3,7 +3,6 @@ import { mailManager } from "infra/email/mailManager";
 import { PERMISSIONS } from "infra/auth/authorization";
 import { SET_USER_PERMISSIONS_STATEMENT } from "api/v1/users/consts";
 import userModel from "api/v1/users/model";
-import { generateUsername } from "api/v1/users/helpers";
 import type { IncomingHttpHeaders } from "http";
 import type { Response } from "express";
 
@@ -15,6 +14,9 @@ const NO_PROVIDER_TOKENS = { accessToken: null, refreshToken: null, idToken: nul
 
 const isGoogleCallback = (ctx: HookContext) =>
   typeof ctx?.path === "string" && ctx.path.startsWith("/callback") && ctx.params?.id === "google";
+
+export const activationLink = (token: string) =>
+  `${process.env.WEBAPP_URL}/register/activate?token=${encodeURIComponent(token)}`;
 
 const createAuth = async () => {
   const { betterAuth } = await import("better-auth");
@@ -54,7 +56,12 @@ const createAuth = async () => {
     emailVerification: {
       expiresIn: 900,
       sendVerificationEmail: async ({ user, token }) => {
-        const activationLink = `${process.env.WEBAPP_URL}/register/activate?token=${encodeURIComponent(token)}`;
+        // A pending invitation has no password to activate: only a row with a `credential` account gets a link.
+        // The resend route reaches this for any email, a pending invitation included.
+        const { internalAdapter } = await (await getAuth()).$context;
+        if (!(await internalAdapter.findCredentialAccount(user.id))) {
+          return;
+        }
         await mailManager.sendEmail({
           from: process.env.EMAIL_SENDER || "",
           to: user.email,
@@ -63,7 +70,7 @@ const createAuth = async () => {
             "Olá " +
             user.name +
             ",\n\nPor favor, ative a sua conta clicando no seguinte link:\n\n" +
-            activationLink +
+            activationLink(token) +
             "\n\n Nos vemos logo. Muito Obrigado!",
         });
       },
@@ -145,19 +152,13 @@ const createAuth = async () => {
     databaseHooks: {
       user: {
         create: {
+          // Only the invite route creates a `users` row (docs/ROADMAP/google-login/invite-only.md D1, D2): the library
+          // creates none, in any context. On the Google callback an unverified email keeps its own code.
           before: async (user, ctx) => {
-            if (!isGoogleCallback(ctx)) {
-              return;
-            }
-            if (user.emailVerified !== true) {
+            if (isGoogleCallback(ctx) && user.emailVerified !== true) {
               throw new APIError("FORBIDDEN", { code: "email_not_verified", message: "Google email is not verified" });
             }
-            return { data: { name: await generateUsername(user.email), usernameConfirmedAt: null } };
-          },
-          after: async (user, ctx) => {
-            if (isGoogleCallback(ctx)) {
-              await userModel.grantSignedInPermissions(user.id);
-            }
+            throw new APIError("FORBIDDEN", { code: "not_invited", message: "This email has not been invited" });
           },
         },
       },

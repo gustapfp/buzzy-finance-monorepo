@@ -37,5 +37,20 @@ done
 echo "Applying migrations..."
 api_call POST /api/v1/migrations
 
+# The Caddyfile used to sit in this folder; compose now mounts ./caddy.
+rm -f Caddyfile
+
+echo "Reloading Caddy..."
+tries=0
+until docker compose exec -T caddy caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile; do
+  tries=$((tries + 1))
+  if [ "$tries" -ge 30 ]; then
+    docker compose logs --tail 50 caddy
+    echo "Caddy did not reload"
+    exit 1
+  fi
+  sleep 2
+done
+
 docker image prune -f > /dev/null
 echo "Deployed $API_IMAGE and $WEB_IMAGE"

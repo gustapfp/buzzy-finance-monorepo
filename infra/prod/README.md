@@ -10,7 +10,7 @@ One server runs everything with Docker Compose:
 | `postgres` | Postgres 16, data in the `postgres_data` volume                             |
 | `backup`   | Nightly `pg_dump`, encrypted with your passphrase, uploaded to an S3 bucket |
 
-CI builds the images, copies this folder to the server and runs `deploy.sh`, which pulls the new images, restarts what changed, waits for the API and applies migrations. Caddy answers 404 to `/api/v1/migrations`, so only `deploy.sh` can reach that endpoint, from inside the container.
+CI builds the images, copies this folder to the server and runs `deploy.sh`, which pulls the new images, restarts what changed, waits for the API, applies migrations and reloads Caddy, so a changed `caddy/Caddyfile` applies on every deploy. Compose mounts only the `caddy/` folder into Caddy, never the folder that holds `.env`. Caddy answers 404 to `/api/v1/migrations` and `/api/v1/invitations`, so only `deploy.sh` and `invite.sh` reach those endpoints, from inside the api container; the invite route also refuses, in the API's own code, anything that came through a proxy. Caddy also answers 404 to `POST /api/v1/user`: production has no password sign-up, and the API refuses it there as well.
 
 A 1 GB VPS is enough for a handful of users: nothing is built on the server except the small backup image.
 
@@ -64,7 +64,7 @@ chmod 600 /opt/buzzy-finance/.env && nano /opt/buzzy-finance/.env
 
 Fill in every value. `openssl rand -hex 24` makes a good database password, `openssl rand -base64 32` a good auth secret. Save `BACKUP_PASSPHRASE` in your password manager as well: without it the backups cannot be decrypted, and it must not exist only on the server you are backing up.
 
-Activation emails need an SMTP provider (`SMTP_*`, `EMAIL_SENDER`). Without one, sign-up cannot finish.
+Production has no password sign-up: an invited person signs in with Google (see "Invite a person"). The `SMTP_*` and `EMAIL_SENDER` values are still read by the API, which sends an activation link only to an account that has a password.
 
 ### 6. GitHub
 
@@ -86,6 +86,26 @@ Run these on the server in `/opt/buzzy-finance`.
 | Back up now                   | `docker compose run --rm backup backup.sh`                                                                                                         |
 | List backups                  | `docker compose run --rm backup restore.sh`                                                                                                        |
 | Roll back to an earlier build | `API_IMAGE=…:<sha> WEB_IMAGE=…:<sha> ./deploy.sh` (needs `docker login ghcr.io` with a token that can read packages, while the images are private) |
+
+### Invite a person
+
+Only an invited email can get into Buzzy. Invite it from the server:
+
+```bash
+./invite.sh person@example.com
+```
+
+It prints one line, the status and the API's answer:
+
+- `201 {"username":"…","email":"…"}`: the invitation exists. Tell the person to sign in with Google using exactly that address; a Google account with another address is refused.
+- `422 {…}`: nothing changed, because that email already has an account or an invitation (compared without regard to case), or it is not a valid email.
+
+To check from your own computer that neither sign-up path is public, both must answer `404`:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://your.domain/api/v1/user
+curl -s -o /dev/null -w '%{http_code}\n' -X POST https://your.domain/api/v1/invitations
+```
 
 ### Check that a backup restores
 

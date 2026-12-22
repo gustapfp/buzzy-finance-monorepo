@@ -29,7 +29,6 @@ export const UPDATE_USER_STATEMENT = `
 UPDATE users
 SET
   username = $2,
-  email = $3,
   updated_at = timezone('utc', now())
 WHERE
   id = $1
@@ -145,4 +144,40 @@ WHERE
   id = $1
   AND username_confirmed_at IS NULL
 RETURNING *;
+`;
+
+export const LOCK_USER_BY_EMAIL_STATEMENT = `
+SELECT *
+FROM users
+WHERE
+  LOWER(email) = LOWER($1)
+LIMIT
+  1
+FOR UPDATE;
+`;
+
+export const GET_ANY_ACCOUNT_BY_USER_ID_STATEMENT = `
+SELECT id
+FROM account
+WHERE
+  user_id = $1
+LIMIT
+  1;
+`;
+
+export const COMPLETE_INVITATION_STATEMENT = `
+UPDATE users
+SET
+  username = $2,
+  username_confirmed_at = timezone('utc', now()),
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND email_verified = FALSE
+RETURNING *;
+`;
+
+export const INSERT_CREDENTIAL_ACCOUNT_STATEMENT = `
+INSERT INTO account (account_id, provider_id, user_id, password)
+VALUES ($1, 'credential', $2, $3);
 `;

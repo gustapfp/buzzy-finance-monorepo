@@ -13,7 +13,9 @@ services:
     environment:
       DOMAIN: ${DOMAIN:?set DOMAIN in .env}
     volumes:
-      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      # Only the caddy folder: the deploy folder holds .env, and this container faces the internet.
+      # A folder mount also shows a Caddyfile that a deploy replaced; deploy.sh reloads it.
+      - ./caddy:/etc/caddy:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:

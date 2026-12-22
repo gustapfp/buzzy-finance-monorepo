@@ -9,6 +9,7 @@ import {
   extractSessionCookie,
   getCurrentUser,
   GoogleClaims,
+  inviteUser,
   ISO_TIMESTAMP,
   loginUser,
   registerAndActivate,
@@ -21,6 +22,9 @@ type CurrentUser = { username: string; username_confirmed_at: string | null };
 let client: Client;
 
 const googleUser = async (claims: GoogleClaims) => {
+  if (claims.email !== undefined) {
+    await inviteUser(claims.email);
+  }
   const response = await signInWithGoogle({ email_verified: true, ...claims });
   expect(response.headers.get("location")).toBe(process.env.WEBAPP_URL);
   return extractSessionCookie(response);
@@ -37,6 +41,17 @@ const expectUsernameValidationError = async (response: Response) => {
     name: "validation_error",
     message: expect.stringContaining("username"),
   });
+};
+
+const untilAStatementWaitsForALock = async () => {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const waiting = await client.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'");
+    if (waiting.rows.length > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("no statement waited for a lock");
 };
 
 beforeAll(async () => {
@@ -94,6 +109,25 @@ describe("PATCH /api/v1/user", () => {
 
     await expectUsernameValidationError(await confirmUsername({ username: "TakenName" }, cookie));
     expect(await currentUser(cookie)).toMatchObject({ username: "gustavopereira", username_confirmed_at: null });
+  });
+
+  test("a username another request commits first is refused with 422, not 503", async () => {
+    const cookie = await googleUser({ sub: "sub-g", email: "gustavo.pereira@test.com" });
+    await inviteUser("other@test.com");
+    const rival = createClient();
+    await rival.connect();
+    try {
+      // Uncommitted, so the request's own check does not see it and its UPDATE waits on the unique index.
+      await rival.query("BEGIN");
+      await rival.query("UPDATE users SET username = 'wanted' WHERE email = 'other@test.com'");
+      const pending = confirmUsername({ username: "wanted" }, cookie);
+      await untilAStatementWaitsForALock();
+      await rival.query("COMMIT");
+
+      await expectUsernameValidationError(await pending);
+    } finally {
+      await rival.end();
+    }
   });
 
   test("username must be a string of 1 to 30 characters", async () => {
