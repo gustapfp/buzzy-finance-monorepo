@@ -49,8 +49,10 @@ const personMustAct = (reason: string, consentExpiresAt: string | null = null) =
 describe("authenticate", () => {
   test("authenticate sends exactly the client id and secret to POST /auth", async () => {
     const person = newPerson();
+    await probe.run("sent");
     await startCall("authenticate", probe, person, keyAnswer(person));
 
+    expect((await probe.run("sent")).map(({ url }) => url)).toEqual(["https://api.pluggy.ai/auth"]);
     const requests = pluggyFakeRequests();
     expect(requests).toHaveLength(1);
     const [request] = requests;
@@ -170,6 +172,8 @@ describe("readItem", () => {
     const person = newPerson();
     await startCall("read_item", probe, person, goodAnswer("read_item", person));
 
+    const urls = (await probe.run("sent")).map(({ url }) => url);
+    expect(urls.at(-1)).toBe(`https://api.pluggy.ai/items/${person.itemId}`);
     const requests = pluggyFakeRequests();
     expect(requests).toHaveLength(1);
     expect(requests[0]).toMatchObject({ method: "GET", path: `/items/${person.itemId}`, body: null });
@@ -187,10 +191,23 @@ describe("readItem", () => {
     ]);
   });
 
+  // The URL parser folds these three, encoded or not. The plan leaves the format of the id to PluggyConnection.
+  test.each(["..", ".", ""])("item id %j still goes to Pluggy only and is item_unknown", async (itemId) => {
+    const person = newPerson();
+    const session = await openSession(probe, person);
+    await probe.run("sent");
+
+    expect(await probe.resultOf(await probe.run("readItem", session, itemId))).toEqual(personMustAct("item_unknown"));
+    const urls = (await probe.run("sent")).map(({ url }) => new URL(url).origin);
+    expect(urls).toEqual(["https://api.pluggy.ai"]);
+  });
+
   test.each<[string, PluggyFakeAnswer]>([
     ["404 ITEM_NOT_FOUND", refusal(404, "ITEM_NOT_FOUND")],
     ["400 INVALID_PARAMETERS", refusal(400, "INVALID_PARAMETERS")],
     ["403 SOMETHING_NEW", refusal(403, "SOMETHING_NEW")],
+    ["410 SOMETHING_NEW", refusal(410, "SOMETHING_NEW")],
+    ["499 without JSON", { status: 499, body: HTML }],
     ["404 without JSON", { status: 404, body: HTML }],
   ])("readItem %s is item_unknown", async (_, answer) => {
     expect(await readAnswer(answer)).toEqual(personMustAct("item_unknown"));
@@ -199,6 +216,7 @@ describe("readItem", () => {
   test.each<[string, PluggyFakeAnswer]>([
     ["401", { status: 401, body: { code: 401, message: "Refused" } }],
     ["403 CLIENT_IP_NOT_ALLOWED", refusal(403, "CLIENT_IP_NOT_ALLOWED")],
+    ["404 CLIENT_IP_NOT_ALLOWED", refusal(404, "CLIENT_IP_NOT_ALLOWED")],
     ["204", { status: 204 }],
     ["302", { status: 302, headers: { Location: "https://example.com/" } }],
   ])("readItem %s is no_answer", async (_, answer) => {
@@ -261,10 +279,27 @@ describe("an item becomes an outcome", () => {
       "OUTDATED with error.code",
       { status: "OUTDATED", executionStatus: "ERROR", error: { code: "USER_AUTHORIZATION_REVOKED" } },
     ],
+    ["UPDATED with error.code", { status: "UPDATED", error: { code: "USER_AUTHORIZATION_REVOKED" } }],
+    ["UPDATING with", { status: "UPDATING", executionStatus: "USER_AUTHORIZATION_REVOKED" }],
     ["SOMETHING_NEW with", { status: "SOMETHING_NEW", executionStatus: "USER_AUTHORIZATION_REVOKED" }],
   ])("%s USER_AUTHORIZATION_REVOKED is authorization_revoked", async (_, item) => {
     expect(await readItem(item)).toEqual(personMustAct("authorization_revoked"));
   });
+
+  test.each(["UPDATING", "OUTDATED", "WAITING_USER_INPUT", "SOMETHING_NEW"])(
+    "%s past its consent is authorization_expired",
+    async (status) => {
+      expect(await readItem({ status, consentExpiresAt: PAST })).toEqual(personMustAct("authorization_expired", PAST));
+    },
+  );
+
+  test.each(["USER_AUTHORIZATION_PENDING", "ACCOUNT_NEEDS_ACTION"])(
+    "%s asks for the person only under OUTDATED",
+    async (executionStatus) => {
+      expect(await readItem({ status: "UPDATING", executionStatus })).toHaveProperty("outcome", "try_later");
+      expect(await readItem({ status: "UPDATED", executionStatus })).toHaveProperty("outcome", "healthy");
+    },
+  );
 
   test("revoked and already past its consent is authorization_expired", async () => {
     expect(
@@ -329,6 +364,36 @@ describe("an item becomes an outcome", () => {
     const lines = logLines(await probe.output());
     expect(lines).toHaveLength(1);
     expect(lines[0]).toMatchObject({ item_status: "SOMETHING_NEW", execution_status: "SOMETHING_ELSE" });
+  });
+
+  test("an unknown status in another spelling is named too", async () => {
+    await probe.output();
+    await readItem({ status: "merging", executionStatus: "Some thing-new" });
+
+    const lines = logLines(await probe.output());
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatchObject({ item_status: "merging", execution_status: "Some thing-new" });
+  });
+
+  test("a client id in the place of an unknown status is not logged", async () => {
+    const person = newPerson();
+    await startCall("read_item", probe, person, {
+      status: 200,
+      body: { status: person.clientId, executionStatus: person.clientSecret },
+    });
+
+    const output = await probe.output();
+    expect(logLines(output)).toHaveLength(1);
+    expect(output).not.toContain(person.clientId);
+    expect(output).not.toContain(person.clientSecret);
+  });
+
+  test("consentExpiresAt past the year 9999 in UTC is still the instant Pluggy sent", async () => {
+    const { consentExpiresAt } = await readItem({
+      status: "UPDATED",
+      consentExpiresAt: "9999-12-31T23:59:59.999-03:00",
+    });
+    expect(consentExpiresAt).toBe("+010000-01-01T02:59:59.999Z");
   });
 
   test("consentExpiresAt keeps the instant in 9999", async () => {

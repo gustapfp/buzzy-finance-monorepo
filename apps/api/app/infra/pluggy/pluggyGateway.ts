@@ -14,7 +14,9 @@ const PLUGGY_URL = "https://api.pluggy.ai";
 const ANSWER_LIMIT_MS = 30_000;
 const LONGEST_WAIT_SECONDS = 60;
 
-const PLUGGY_WORD = /^[A-Z0-9_]{1,64}$/;
+const PLUGGY_CODE = /^[A-Z0-9_]{1,64}$/;
+// An unknown status can come in any spelling. Lowercase passes only without digits, so no id or secret does.
+const UNKNOWN_STATUS = /^([A-Z0-9_]{1,64}|[A-Za-z_ -]{1,64})$/;
 const DATE_TIME = /^(\d{4})-(\d{2})-(\d{2})T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/i;
 
 const STATUSES_THAT_NEED_THE_PERSON = ["LOGIN_ERROR", "WAITING_USER_INPUT", "WAITING_USER_ACTION"];
@@ -81,8 +83,8 @@ const report = ({ operation, result, answer, hidden }: CallReport) => {
   if (result.outcome === "healthy") {
     return;
   }
-  const loggable = (value: unknown): string | undefined =>
-    typeof value === "string" && PLUGGY_WORD.test(value) && !hidden.some((secret) => secret && value.includes(secret))
+  const loggable = (value: unknown, shape: RegExp): string | undefined =>
+    typeof value === "string" && shape.test(value) && !hidden.some((secret) => secret && value.includes(secret))
       ? value
       : undefined;
   const itemWithoutOutcome = operation === "read_item" && answer.status === 200 && result.outcome === "no_answer";
@@ -91,10 +93,10 @@ const report = ({ operation, result, answer, hidden }: CallReport) => {
     outcome: result.outcome,
     reason: "reason" in result ? result.reason : undefined,
     http_status: answer.status,
-    pluggy_code: loggable(answer.body.codeDescription),
+    pluggy_code: loggable(answer.body.codeDescription, PLUGGY_CODE),
     ...(itemWithoutOutcome && {
-      item_status: loggable(answer.body.status),
-      execution_status: loggable(answer.body.executionStatus),
+      item_status: loggable(answer.body.status, UNKNOWN_STATUS),
+      execution_status: loggable(answer.body.executionStatus, UNKNOWN_STATUS),
     }),
   };
   logger.warn(fields, "Pluggy call did not end healthy");

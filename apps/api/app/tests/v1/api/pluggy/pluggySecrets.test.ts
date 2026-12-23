@@ -226,10 +226,10 @@ describe("what never leaves the gateway", () => {
   test("a redirect is never followed", async () => {
     const person = newPerson();
     setPluggyFake({ clients: stateOf(person, { item: goodAnswer("read_item", person) }) });
-    await probe.run("redirects");
+    await probe.run("sent");
     const session = await probe.run("authenticate", credentialsOf(person));
     await probe.resultOf(await probe.run("readItem", session, person.itemId));
-    const redirects = await probe.run("redirects");
+    const redirects = (await probe.run("sent")).map(({ redirect }) => redirect);
     expect(redirects).toHaveLength(2);
     for (const redirect of redirects) {
       expect(["manual", "error"]).toContain(redirect);

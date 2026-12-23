@@ -133,6 +133,8 @@ describe("the fake stands between the suite and the network", () => {
     for (const [method, path] of [
       ["GET", "/accounts"],
       ["PATCH", `/items/${randomUUID()}`],
+      ["PUT", `/items/${randomUUID()}`],
+      ["DELETE", `/items/${randomUUID()}`],
     ] as const) {
       const answers = await probe.run("fetchInEveryForm", `${PLUGGY}${path}`, { method });
       expect(answers.map(({ status }) => status)).toEqual([404, 404, 404]);
@@ -140,7 +142,7 @@ describe("the fake stands between the suite and the network", () => {
     await postAuth({});
     await getItem(randomUUID());
 
-    expect(pluggyFakeRequests()).toHaveLength(8);
+    expect(pluggyFakeRequests()).toHaveLength(14);
     expect(await probe.run("networkCalls")).toBe(0);
   });
 

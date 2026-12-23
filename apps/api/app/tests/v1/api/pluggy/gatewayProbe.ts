@@ -14,7 +14,7 @@ type FetchInput = Parameters<typeof fetch>[0];
 type NetworkCall = { input: FetchInput; init?: RequestInit };
 
 const calls: Settled[] = [];
-const redirects: (string | undefined)[] = [];
+const sent: { url: string; redirect: string | undefined }[] = [];
 const networkCalls = (globalThis as unknown as { networkCalls: NetworkCall[] }).networkCalls;
 const fakeFetch = globalThis.fetch;
 
@@ -42,7 +42,7 @@ const endlessBody = async (input: FetchInput, init: RequestInit | undefined) => 
 
 // The fake's state has no "answers after N seconds" and no "body that never ends".
 globalThis.fetch = async (input, init) => {
-  redirects.push(init?.redirect);
+  sent.push({ url: input instanceof Request ? input.url : String(input), redirect: init?.redirect });
   if (shim.kind === "late") {
     return await lateAnswer(input, init);
   }
@@ -110,7 +110,8 @@ const operations = {
   answerWith: (kind: typeof shim.kind, ms = 0) => {
     shim = { kind, ms };
   },
-  redirects: () => redirects.splice(0),
+  // What the gateway asked of `fetch` since the last time it was asked: the fake sees neither the origin nor `redirect`.
+  sent: () => sent.splice(0),
   fetch: async (url: string, init?: RequestInit) => await describeResponse(await fakeFetch(url, init)),
   fetchInEveryForm: async (url: string, init: RequestInit) => [
     await describeResponse(await fakeFetch(url, init)),
