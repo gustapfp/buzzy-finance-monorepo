@@ -293,6 +293,6 @@ describe("the fake and the credentials stay where they belong", () => {
       .map((file) => relative(API_ROOT, file))
       .filter((file) => !file.startsWith(join("app", "tests")) && read(API_ROOT, file).includes("api.pluggy.ai"));
 
-    expect(naming).toEqual([join("app", "infra", "pluggy", "pluggyGateway.ts")]);
+    expect(naming).toEqual([join("app", "infra", "pluggy", "consts.ts")]);
   });
 });
