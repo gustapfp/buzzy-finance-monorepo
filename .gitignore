@@ -14,6 +14,7 @@ coverage
 # so CI and a fresh clone can run without any secret.
 .env*
 !apps/api/.env.development
+!apps/api/.env.development.local.example
 !apps/web/.env.development
 !infra/prod/.env.example
 
