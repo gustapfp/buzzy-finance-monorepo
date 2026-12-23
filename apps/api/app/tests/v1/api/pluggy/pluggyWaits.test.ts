@@ -181,6 +181,7 @@ describe("a broken Pluggy", () => {
     ["500", () => ({ status: 500, body: { status: "UPDATED", apiKey: "abc" } })],
     ["502", () => ({ status: 502, body: "<html></html>" })],
     ["503", () => ({ status: 503, body: {} })],
+    ["503 with Retry-After 0", () => ({ status: 503, headers: { "Retry-After": "0" }, body: {} })],
     ["failed connection", () => ({ fault: "network" })],
     ["JSON cut in the middle", (operation) => ({ status: 200, body: cut(operation) })],
   ])("both calls take a %s as no_answer", async (_, answer) => {

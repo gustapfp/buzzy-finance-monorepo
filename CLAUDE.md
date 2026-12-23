@@ -50,7 +50,7 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 
 ## Tests
 
-- **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` boots Docker, starts its own API on `:8081` (with a fake of Google's token endpoint), and runs Jest with `--runInBand`. It needs Docker running; if you cannot run it, say so. The suite drops the `public` schema, so a test run clears the dev database.
+- **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` boots Docker, starts its own API on `:8081` (with fakes of Google's token endpoint and of Pluggy), and runs Jest with `--runInBand`. It needs Docker running; if you cannot run it, say so. The suite drops the `public` schema, so a test run clears the dev database.
 - **Web** (`apps/web`): Jest + Testing Library against faked API responses. `tests/` mirrors the app's folders: the test of `app/login/page.tsx` lives in `tests/app/login/`, the test of `components/shared/SessionGate/routes.ts` in `tests/components/shared/SessionGate/`. Shared helpers live in `tests/support/` and are imported as `@/tests/support/...`.
 - **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. CI does not run them: `pnpm test:e2e` runs once, locally, before a pull request is opened (see Git). It reuses a running `pnpm dev` and uses the dev Postgres.
 

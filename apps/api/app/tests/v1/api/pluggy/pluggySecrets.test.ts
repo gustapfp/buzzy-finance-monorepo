@@ -75,6 +75,12 @@ describe("the log line of a call", () => {
     expect(lines).toEqual([{ operation: "read_item", outcome: "try_later", http_status: 200 }]);
   });
 
+  test("a 500 that carries a status logs one line without item_status", async () => {
+    const { lines } = await callAndLog("read_item", { status: 500, body: { status: "UPDATED" } });
+
+    expect(lines).toEqual([{ operation: "read_item", outcome: "no_answer", http_status: 500 }]);
+  });
+
   test("no answer at all logs one line without http_status or pluggy_code", async () => {
     for (const operation of OPERATIONS) {
       const failed = await callAndLog(operation, { fault: "network" });
