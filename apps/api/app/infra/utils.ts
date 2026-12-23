@@ -15,3 +15,14 @@ export const getDBName = (nodeEnv: string): string => {
   };
   return environment[nodeEnv as keyof typeof environment];
 };
+
+export const asRecord = (value: unknown): Record<string, unknown> =>
+  typeof value === "object" && value !== null ? (value as Record<string, unknown>) : {};
+
+export const parseJsonRecord = (text: string): Record<string, unknown> => {
+  try {
+    return asRecord(JSON.parse(text));
+  } catch {
+    return {};
+  }
+};

@@ -1,5 +1,7 @@
 import { execFile } from "node:child_process";
-import { readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "pg";
@@ -331,4 +333,48 @@ export const confirmUsername = async (body: unknown, cookie?: string) => {
     },
     body: JSON.stringify(body),
   });
+};
+
+export type PluggyAnswerBody = { status: number; headers?: Record<string, string>; body?: unknown };
+export type PluggyFakeStep = PluggyAnswerBody | { fault: "network" | "hang" };
+export type PluggyFakeAnswer = PluggyFakeStep | PluggyFakeStep[];
+export type PluggyFakeState = {
+  clients: Record<string, { secret: string; auth?: PluggyFakeAnswer; items: Record<string, PluggyFakeAnswer> }>;
+};
+export type PluggyFakeRequest = {
+  method: string;
+  path: string;
+  headers: Record<string, string>;
+  body: string | null;
+  aborted: boolean;
+};
+
+// `app/tests/fakes/pluggyApi.mjs` builds the same path in the process that calls Pluggy.
+const PLUGGY_FAKE_FOLDER = join(
+  tmpdir(),
+  `buzzy-pluggy-fake-${createHash("sha256").update(API_ROOT).digest("hex").slice(0, 12)}`,
+);
+const PLUGGY_FAKE_REQUESTS = join(PLUGGY_FAKE_FOLDER, "requests.jsonl");
+
+export const setPluggyFake = (state: PluggyFakeState): void => {
+  mkdirSync(PLUGGY_FAKE_FOLDER, { recursive: true });
+  const draft = join(PLUGGY_FAKE_FOLDER, "state.draft.json");
+  writeFileSync(draft, JSON.stringify(state));
+  renameSync(draft, join(PLUGGY_FAKE_FOLDER, "state.json"));
+  writeFileSync(PLUGGY_FAKE_REQUESTS, "");
+};
+
+export const pluggyFakeRequests = (): PluggyFakeRequest[] => {
+  if (!existsSync(PLUGGY_FAKE_REQUESTS)) {
+    return [];
+  }
+  const requests = new Map<string, Partial<PluggyFakeRequest>>();
+  for (const line of readFileSync(PLUGGY_FAKE_REQUESTS, "utf8").split("\n").filter(Boolean)) {
+    const { id, slot, ...event } = JSON.parse(line) as { id: string; slot?: string } & Partial<PluggyFakeRequest>;
+    if (slot === undefined) {
+      requests.set(id, { ...requests.get(id), ...event });
+    }
+  }
+  // An event of a request that an earlier state answered has no method: that request was already emptied.
+  return [...requests.values()].filter((request): request is PluggyFakeRequest => request.method !== undefined);
 };
