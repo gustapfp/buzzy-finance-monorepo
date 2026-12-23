@@ -2,6 +2,9 @@
 // The test drives it over IPC, so stdout and stderr hold only what the gateway writes.
 import { mock } from "node:test";
 import { inspect } from "node:util";
+import pino from "pino";
+import type { DestinationStream } from "pino";
+import { logger } from "api/utils/logger";
 import { pluggyGateway } from "infra/pluggy/pluggyGateway";
 import type { AuthenticateResult, PluggyCredentials, ReadItemResult } from "infra/pluggy/types";
 
@@ -17,6 +20,7 @@ const calls: Settled[] = [];
 const sent: { url: string; redirect: string | undefined }[] = [];
 const networkCalls = (globalThis as unknown as { networkCalls: NetworkCall[] }).networkCalls;
 const fakeFetch = globalThis.fetch;
+const logStream = (logger as unknown as { [pino.symbols.streamSym]: DestinationStream })[pino.symbols.streamSym];
 
 let shim: { kind: "none" | "late" | "endless"; ms: number } = { kind: "none", ms: 0 };
 
@@ -130,9 +134,10 @@ const operations = {
       (err) => inspect(err, { depth: null }),
     ),
   networkCalls: () => networkCalls.length,
-  // Both streams are written in order, so once the test sees the mark it has every line before it.
+  // pino writes to stdout asynchronously, so the mark goes through pino's own stream: written straight to stdout it
+  // could arrive before a log line that came first.
   mark: (mark: string) => {
-    process.stdout.write(`${mark}\n`);
+    logStream.write(`${mark}\n`);
     process.stderr.write(`${mark}\n`);
   },
 };
