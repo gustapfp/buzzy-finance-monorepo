@@ -4,13 +4,13 @@ Monorepo for the Buzzy Finance web app and its API. This is the one operating ma
 
 ## Layout
 
-| Path         | What it is                                                                          |
-| ------------ | ----------------------------------------------------------------------------------- |
-| `apps/api`   | Express 5 + TypeScript REST API, Postgres, Better Auth                              |
-| `apps/web`   | Next.js 16 (App Router), React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`) |
-| `e2e`        | Playwright tests that drive a real browser through web → api → Postgres             |
-| `infra/prod` | Production stack for the VPS: compose, Caddy, backups, `deploy.sh`                  |
-| `docs`       | Roadmap and design documents, and the longer-lived project context                  |
+| Path         | What it is                                                                           |
+| ------------ | ------------------------------------------------------------------------------------ |
+| `apps/api`   | Express 5 + TypeScript REST API, Postgres, Better Auth                               |
+| `apps/web`   | Next.js 16 (App Router), React 19, Tailwind 4, i18next (`locales/en`, `locales/pt`)  |
+| `e2e`        | Playwright tests that drive a real browser through web → api → Postgres              |
+| `infra/prod` | Production stack for the VPS: compose, Caddy, backups, `pull-deploy.sh`, `deploy.sh` |
+| `docs`       | Roadmap and design documents, and the longer-lived project context                   |
 
 ## Commands
 
@@ -101,7 +101,7 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 
 ## Deploy
 
-Every pull request that is not a draft and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. A draft pull request skips the jobs until it is marked ready for review. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run builds both images, pushes them to GHCR and runs `infra/prod/deploy.sh` on the VPS. Setup and operations: `infra/prod/README.md`.
+Every pull request that is not a draft and every push to `main` runs CI (`.github/workflows/ci.yaml`): for each app build → tests → Prettier → ESLint. A draft pull request skips the jobs until it is marked ready for review. The browser E2E suite is not in CI. A change is not done until those would pass. Once `DEPLOY_ENABLED` is set, a green run on `main` builds both images, pushes them to GHCR and moves the `production` branch to that release. The VPS checks that branch every 2 minutes and installs it (`infra/prod/pull-deploy.sh`, then `deploy.sh`), so a green run means published, not yet installed. CI never connects to the VPS. Setup and operations: `infra/prod/README.md`.
 
 ## Git
 
