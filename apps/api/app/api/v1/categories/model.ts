@@ -1,5 +1,6 @@
 import type { ClientBase } from "pg";
 import { DB } from "infra/database/database";
+import { inTransaction } from "infra/database/transaction";
 import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
 import {
@@ -18,6 +19,8 @@ import {
   INSERT_TAG_STATEMENT,
   LIST_CATEGORIES_STATEMENT,
   LIST_TAGS_STATEMENT,
+  LOCK_SET_FOR_ADDING_STATEMENT,
+  LOCK_SET_FOR_ERASING_STATEMENT,
   STARTING_SET,
   UPDATE_CATEGORY_STATEMENT,
   UPDATE_TAG_STATEMENT,
@@ -54,19 +57,27 @@ import type {
   TagUpdateRequestBody,
 } from "./types";
 
-// One INSERT, so the set arrives whole or not at all; of two copies at once, the second waits and adds nothing.
-const ensureStartingSet = async (userId: string): Promise<void> => {
-  const existing = await DB.query(HAS_ANY_CATEGORY_STATEMENT, [userId]);
+// The check runs after the lock, so it sees what an erase that held it left behind.
+const copyStartingSetIfMissing = async (userId: string, client: ClientBase): Promise<void> => {
+  await client.query(LOCK_SET_FOR_ADDING_STATEMENT, [userId]);
+  const existing = await client.query(HAS_ANY_CATEGORY_STATEMENT, [userId]);
   if (existing.rows.length > 0) {
     return;
   }
-  await DB.query(COPY_STARTING_SET_STATEMENT, [
+  await client.query(COPY_STARTING_SET_STATEMENT, [
     userId,
     STARTING_SET.map((entry) => entry.key),
     STARTING_SET.map((entry) => entry.name),
     STARTING_SET.map((entry) => comparisonKey(entry.name)),
     STARTING_SET.map((entry) => entry.kind),
   ]);
+};
+
+const ensureStartingSet = async (userId: string): Promise<void> => {
+  const existing = await DB.query(HAS_ANY_CATEGORY_STATEMENT, [userId]);
+  if (existing.rows.length === 0) {
+    await inTransaction((client) => copyStartingSetIfMissing(userId, client));
+  }
 };
 
 const listTags = async (userId: string, includeArchived: boolean): Promise<Tag[]> =>
@@ -121,7 +132,11 @@ const createCategory = async (
     holderStatement: GET_CATEGORY_NAME_HOLDER_STATEMENT,
     holderValues: [userId, nameKey, null],
     taken: categoryNameTaken,
-    write: () => DB.query(INSERT_CATEGORY_STATEMENT, [userId, name, nameKey, kind]),
+    write: () =>
+      inTransaction(async (client) => {
+        await copyStartingSetIfMissing(userId, client);
+        return await client.query(INSERT_CATEGORY_STATEMENT, [userId, name, nameKey, kind]);
+      }),
   });
   return toCategoryBody(result.rows[0], []);
 };
@@ -206,6 +221,7 @@ const createTag = async (
   });
   const tag: Tag | undefined = result.rows[0];
   if (!tag) {
+    await findCategory(userId, category.id);
     throw categoryIsArchived();
   }
   return toTagBody(tag);
@@ -247,9 +263,10 @@ const findActiveByOriginKey = async (userId: string, originKey: string): Promise
   return result.rows[0] ? { category_id: result.rows[0].id } : null;
 };
 
-// Rules go first, the order in which an edit of a rule takes its locks, so the two cannot wait for each other. The
-// etiquetas go with their categories, by the foreign key's cascade.
+// After the lock, rules go first, the order in which an edit of a rule takes its locks, so the two cannot wait for
+// each other. The etiquetas go with their categories, by the foreign key's cascade.
 const deleteAllOfUser = async (userId: string, client: ClientBase): Promise<void> => {
+  await client.query(LOCK_SET_FOR_ERASING_STATEMENT, [userId]);
   await client.query(DELETE_ALL_RULES_STATEMENT, [userId]);
   await client.query(DELETE_ALL_CATEGORIES_STATEMENT, [userId]);
 };

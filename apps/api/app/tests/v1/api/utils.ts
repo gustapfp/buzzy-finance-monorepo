@@ -404,35 +404,48 @@ export const requestV1 = async (method: string, path: string, { cookie, body }: 
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 
-// Commits the insert only once `request` waits for it, so the request passes its own check and then meets the row
-// at the unique constraint. `client` watches from outside the transaction, whose view of pg_stat_activity is frozen.
-export const requestDuringInsert = async (
+export const untilWaitingForALock = async (client: Client, waitEvent = "%"): Promise<void> => {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const waiting = await client.query(
+      "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event LIKE $1",
+      [waitEvent],
+    );
+    if (waiting.rows.length > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("nothing waited for the lock");
+};
+
+// Commits what `hold` did only once `request` waits for it. `client` watches from outside the transaction, whose
+// view of pg_stat_activity is frozen.
+export const requestDuringTransaction = async <T>(
   client: Client,
-  insert: { statement: string; values: unknown[] },
-  request: () => Promise<Response>,
-): Promise<Response> => {
+  hold: (holder: Client) => Promise<unknown>,
+  request: () => Promise<T>,
+): Promise<T> => {
   const holder = createClient();
   await holder.connect();
   try {
     await holder.query("BEGIN");
-    await holder.query(insert.statement, insert.values);
+    await hold(holder);
     const answer = request();
-    for (let attempt = 0; ; attempt += 1) {
-      const waiting = await client.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'");
-      if (waiting.rows.length > 0) {
-        break;
-      }
-      if (attempt === 250) {
-        throw new Error("the request did not wait for the held insert");
-      }
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
+    await untilWaitingForALock(client);
     await holder.query("COMMIT");
     return await answer;
   } finally {
     await holder.end();
   }
 };
+
+// The request passes its own check and then meets the row at the unique constraint.
+export const requestDuringInsert = async (
+  client: Client,
+  insert: { statement: string; values: unknown[] },
+  request: () => Promise<Response>,
+): Promise<Response> =>
+  await requestDuringTransaction(client, (holder) => holder.query(insert.statement, insert.values), request);
 
 export const listCategories = async (person: TestPerson, query = ""): Promise<CategoryResponseBody[]> => {
   const response = await requestV1("GET", `/categories${query}`, { cookie: person.cookie });
