@@ -17,7 +17,16 @@ case "$tool" in
   *) exit 0 ;;
 esac
 
-cd "${CLAUDE_PROJECT_DIR:-.}"
+# Each worktree records its own E2E run, so check the one the command runs in. Outside this
+# repository, check the project folder.
+common_dir() { git -C "$1" rev-parse --path-format=absolute --git-common-dir 2>/dev/null; }
+project="${CLAUDE_PROJECT_DIR:-.}"
+cwd="$(printf '%s' "$input" | jq -r '.cwd // ""')"
+if [ -n "$cwd" ] && [ "$(common_dir "$cwd")" = "$(common_dir "$project")" ]; then
+  project="$(git -C "$cwd" rev-parse --show-toplevel)"
+fi
+
+cd "$project"
 if sh scripts/e2e-gate.sh check; then
   exit 0
 fi
