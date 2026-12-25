@@ -1,5 +1,5 @@
 #!/bin/sh
-# Runs on the VPS. CI calls it with API_IMAGE and WEB_IMAGE set to the images it just pushed.
+# Runs on the VPS. pull-deploy.sh calls it with API_IMAGE and WEB_IMAGE set to a release's images.
 set -eu
 cd "$(dirname "$0")"
 

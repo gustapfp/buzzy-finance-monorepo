@@ -1,5 +1,5 @@
 # Production stack. Lives on the VPS next to a `.env` built from `.env.example`.
-# CI copies this folder over and runs `deploy.sh` on every push to main.
+# `pull-deploy.sh` updates this folder and runs `deploy.sh` for every release CI publishes.
 name: buzzy-finance
 
 services:

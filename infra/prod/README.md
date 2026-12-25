@@ -10,7 +10,7 @@ One server runs everything with Docker Compose:
 | `postgres` | Postgres 16, data in the `postgres_data` volume                             |
 | `backup`   | Nightly `pg_dump`, encrypted with your passphrase, uploaded to an S3 bucket |
 
-CI builds the images, copies this folder to the server and runs `deploy.sh`, which pulls the new images, restarts what changed, waits for the API, applies migrations and reloads Caddy, so a changed `caddy/Caddyfile` applies on every deploy. Compose mounts only the `caddy/` folder into Caddy, never the folder that holds `.env`. Caddy answers 404 to `/api/v1/migrations` and `/api/v1/invitations`, so only `deploy.sh` and `invite.sh` reach those endpoints, from inside the api container; the invite route also refuses, in the API's own code, anything that came through a proxy. Caddy also answers 404 to `POST /api/v1/user`: production has no password sign-up, and the API refuses it there as well.
+CI builds the images and publishes a release: it moves the `production` branch, which holds only this folder. The server checks that branch every 2 minutes with `pull-deploy.sh`, and for a new release updates this folder and runs `deploy.sh`. Every connection is made by the server, so CI needs no SSH access to it. `deploy.sh` pulls the new images, restarts what changed, waits for the API, applies migrations and reloads Caddy, so a changed `caddy/Caddyfile` applies on every deploy. Compose mounts only the `caddy/` folder into Caddy, never the folder that holds `.env`. Caddy answers 404 to `/api/v1/migrations` and `/api/v1/invitations`, so only `deploy.sh` and `invite.sh` reach those endpoints, from inside the api container; the invite route also refuses, in the API's own code, anything that came through a proxy. Caddy also answers 404 to `POST /api/v1/user`: production has no password sign-up, and the API refuses it there as well.
 
 A 1 GB VPS is enough for a handful of users: nothing is built on the server except the small backup image.
 
@@ -18,7 +18,7 @@ A 1 GB VPS is enough for a handful of users: nothing is built on the server exce
 
 ### 1. Server
 
-Install Docker Engine with the Compose plugin, open ports 80 and 443, then create a user for deploys:
+Install Git and Docker Engine with the Compose plugin, open ports 80 and 443, then create a user for deploys:
 
 ```bash
 sudo adduser --disabled-password --gecos "" deploy
@@ -26,27 +26,13 @@ sudo usermod -aG docker deploy
 sudo mkdir -p /opt/buzzy-finance && sudo chown deploy:deploy /opt/buzzy-finance
 ```
 
-Membership of the `docker` group is equivalent to root on that machine. Keep this key for deploys only.
+Membership of the `docker` group is equivalent to root on that machine.
 
-### 2. Deploy key
-
-On your own computer:
-
-```bash
-ssh-keygen -t ed25519 -f buzzy-deploy -N "" -C "github-actions-deploy"
-```
-
-Append `buzzy-deploy.pub` to `/home/deploy/.ssh/authorized_keys` on the server. Then record the server's host key, so CI refuses to talk to anything else:
-
-```bash
-ssh-keyscan -H your.server.ip
-```
-
-### 3. Domain
+### 2. Domain
 
 Point an `A` (and `AAAA`, if the server has IPv6) record for your domain at the server, and the same for `www.` your domain. Caddy requests both certificates on first start and redirects `www` to the bare domain.
 
-### 4. Backup bucket (free)
+### 3. Backup bucket (free)
 
 Backups go to Cloudflare R2, which gives 10 GB-month of Standard storage free; a database this size uses a few MB per backup. `backup.sh` deletes backups older than `BACKUP_KEEP_DAYS` itself, so the bucket needs no lifecycle rule.
 
@@ -54,38 +40,64 @@ Backups go to Cloudflare R2, which gives 10 GB-month of Standard storage free; a
 2. Under **Manage API tokens**, create a token with **Object Read & Write**, applied to that bucket only. Copy the Access Key ID and the Secret Access Key from the confirmation page: the secret is shown once.
 3. Note the S3 endpoint from the R2 Overview page, `https://<ACCOUNT_ID>.r2.cloudflarestorage.com`. These go in `BACKUP_S3_ENDPOINT`, `BACKUP_S3_ACCESS_KEY_ID` and `BACKUP_S3_SECRET_ACCESS_KEY`; `BACKUP_S3_REGION` stays `auto`.
 
-### 5. `.env` on the server
+### 4. `.env` on the server
+
+On the server, create the file and paste the contents of [`.env.example`](.env.example) into it:
 
 ```bash
-scp infra/prod/.env.example deploy@your.server.ip:/opt/buzzy-finance/.env
-ssh deploy@your.server.ip
-chmod 600 /opt/buzzy-finance/.env && nano /opt/buzzy-finance/.env
+sudo -u deploy install -m 600 /dev/null /opt/buzzy-finance/.env
+sudo -u deploy nano /opt/buzzy-finance/.env
 ```
 
 Fill in every value. `openssl rand -hex 24` makes a good database password, `openssl rand -base64 32` a good auth secret. Save `BACKUP_PASSPHRASE` in your password manager as well: without it the backups cannot be decrypted, and it must not exist only on the server you are backing up.
 
 Production has no password sign-up: an invited person signs in with Google (see "Invite a person"). The `SMTP_*` and `EMAIL_SENDER` values are still read by the API, which sends an activation link only to an account that has a password.
 
-### 6. GitHub
+### 5. GitHub
 
-In the repository settings:
+In the repository settings, create the **variable** `DEPLOY_ENABLED` = `true`. No secret is needed. The next push to `main` publishes a release; pull requests never do. The images must stay public, because the server downloads them without a login.
 
-- **Secrets** (repository, or the `production` environment): `VPS_HOST`, `VPS_USER` (`deploy`), `VPS_SSH_KEY` (the contents of the private key `buzzy-deploy`), `VPS_KNOWN_HOSTS` (the `ssh-keyscan` output).
-- **Variables**: `DEPLOY_ENABLED` = `true`. Optional: `DEPLOY_PATH` (default `/opt/buzzy-finance`), `VPS_PORT` (default `22`).
+### 6. Automatic deploys on the server
 
-The next push to `main` deploys. Deploys only run on pushes to `main`, never on pull requests, so code from a fork never sees these secrets.
+Do this after the first release is published (the `production` branch exists):
+
+```bash
+git clone --depth 1 --branch production https://github.com/gustapfp/buzzy-finance-monorepo.git /tmp/buzzy-release
+sudo install -o deploy -g deploy -m 755 /tmp/buzzy-release/pull-deploy.sh /opt/buzzy-finance/pull-deploy.sh
+sudo install -m 644 /tmp/buzzy-release/systemd/buzzy-deploy.* /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now buzzy-deploy.timer
+```
+
+The first check starts within seconds. Follow it with `sudo journalctl -u buzzy-deploy -f` until it prints `Deployed …`. Later releases update every file in the folder, but a change to `systemd/` needs the last three commands again.
 
 ## Operations
 
 Run these on the server in `/opt/buzzy-finance`.
 
-| Task                          | Command                                                                                                                                            |
-| ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Status                        | `docker compose ps`                                                                                                                                |
-| Logs                          | `docker compose logs -f api` (or `web`, `caddy`, `backup`)                                                                                         |
-| Back up now                   | `docker compose run --rm backup backup.sh`                                                                                                         |
-| List backups                  | `docker compose run --rm backup restore.sh`                                                                                                        |
-| Roll back to an earlier build | `API_IMAGE=…:<sha> WEB_IMAGE=…:<sha> ./deploy.sh` (needs `docker login ghcr.io` with a token that can read packages, while the images are private) |
+| Task                    | Command                                                                              |
+| ----------------------- | ------------------------------------------------------------------------------------ |
+| Status                  | `docker compose ps`                                                                  |
+| Logs                    | `docker compose logs -f api` (or `web`, `caddy`, `backup`)                           |
+| Back up now             | `docker compose run --rm backup backup.sh`                                           |
+| List backups            | `docker compose run --rm backup restore.sh`                                          |
+| Installed release       | `cat .deployed`                                                                      |
+| Deploy logs             | `sudo journalctl -u buzzy-deploy -n 100`                                             |
+| Check for a release now | `sudo systemctl start buzzy-deploy`                                                  |
+| Pause / resume deploys  | `sudo systemctl stop buzzy-deploy.timer` / `sudo systemctl start buzzy-deploy.timer` |
+
+A release that fails is tried again every 2 minutes, and the server keeps the previous `.deployed` until one succeeds.
+
+### Roll back to an earlier build
+
+Pause the deploys first, or the server may install the newest release again. `<sha>` is a commit of `main` that was released:
+
+```bash
+sudo systemctl stop buzzy-deploy.timer
+sudo -u deploy env API_IMAGE=ghcr.io/gustapfp/buzzy-finance-api:<sha> WEB_IMAGE=ghcr.io/gustapfp/buzzy-finance-web:<sha> ./deploy.sh
+```
+
+This changes the images only; migrations are not reverted. Once a fix is on `main`, resume with `sudo systemctl start buzzy-deploy.timer`.
 
 ### Invite a person
 

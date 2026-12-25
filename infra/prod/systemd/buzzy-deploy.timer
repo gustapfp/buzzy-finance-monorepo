@@ -1,0 +1,10 @@
+[Unit]
+Description=Check for a new Buzzy Finance release every 2 minutes
+
+[Timer]
+OnActiveSec=5s
+OnBootSec=1min
+OnUnitInactiveSec=2min
+
+[Install]
+WantedBy=timers.target
