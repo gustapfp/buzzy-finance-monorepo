@@ -166,6 +166,7 @@ describe("POST /api/v1/pluggy-connection/items", () => {
       });
     }
     expect((await connectionOf(world.ana)).body.attention_reason).toBeNull();
+    expect(await world.count("notifications")).toBe(0);
 
     world.pluggyAccepts(credentials);
     const itemId = randomUUID();

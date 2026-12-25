@@ -219,6 +219,7 @@ describe("a stored secret that does not decrypt", () => {
     }
     expect(pluggyFakeRequests()).toEqual([]);
     expect(await world.count("pluggy_items")).toBe(0);
+    expect(await world.count("notifications")).toBe(0);
   });
 
   test("C25 a secret copied to another person's row does not decrypt", async () => {

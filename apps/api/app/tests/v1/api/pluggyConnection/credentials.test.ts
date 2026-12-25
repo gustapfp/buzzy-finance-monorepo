@@ -82,6 +82,7 @@ describe("PUT /api/v1/pluggy-connection", () => {
 
       expect(answer).toMatchObject({ status: 422, body: CREDENTIALS_REFUSED });
       expect(await world.count("pluggy_connections")).toBe(0);
+      expect(await world.count("notifications")).toBe(0);
     }
   });
 

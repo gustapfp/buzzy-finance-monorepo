@@ -66,6 +66,7 @@ export class World {
 
   async reset() {
     await this.client.query("DELETE FROM pluggy_connections");
+    await this.client.query("DELETE FROM notifications");
     await this.client.query("DELETE FROM users WHERE id <> ALL($1)", [[this.ana.id, this.bob.id, this.carla.id]]);
     await this.setPermissions(this.ana, BOTH_PERMISSIONS);
     await this.setPermissions(this.carla, ["create:session:own"]);
