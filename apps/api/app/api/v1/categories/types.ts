@@ -22,6 +22,16 @@ export interface Category {
   updated_at: Date;
 }
 
+export interface Tag {
+  id: string;
+  category_id: string;
+  name: string;
+  name_key: string;
+  archived_at: Date | null;
+  created_at: Date;
+  updated_at: Date;
+}
+
 export interface NameHolder {
   archived_at: Date | null;
 }
@@ -31,6 +41,18 @@ export interface NameClaim {
   holderValues: unknown[];
   taken: (cause: unknown, holder: NameHolder | undefined) => BaseError;
   write: () => Promise<QueryResult>;
+}
+
+export interface NamedRecord {
+  name: string;
+  archived_at: Date | null;
+}
+
+export interface NamedRecordUpdate {
+  name: string;
+  isRenamed: boolean;
+  isRestored: boolean;
+  invalidFields: string[];
 }
 
 export interface OriginCategory {
@@ -73,10 +95,23 @@ export type CategoryResponse = Response<CategoryResponseBody>;
 export type RecordIdParams = {
   id: string;
 };
-export interface CategoryUpdateRequestBody {
+export interface NamedRecordUpdateRequestBody {
   name?: unknown;
-  kind?: unknown;
   archived?: unknown;
+}
+export interface CategoryUpdateRequestBody extends NamedRecordUpdateRequestBody {
+  kind?: unknown;
 }
 export type CategoryUpdateRequest = Request<RecordIdParams, unknown, CategoryUpdateRequestBody | undefined>;
 export type RecordDeleteRequest = Request<RecordIdParams>;
+
+// --- Etiquetas ---
+export interface TagCreateRequestBody {
+  name?: unknown;
+}
+export type TagCreateRequest = Request<RecordIdParams, unknown, TagCreateRequestBody | undefined>;
+export interface TagUpdateRequestBody extends NamedRecordUpdateRequestBody {
+  category_id?: unknown;
+}
+export type TagUpdateRequest = Request<RecordIdParams, unknown, TagUpdateRequestBody | undefined>;
+export type TagResponse = Response<TagResponseBody>;

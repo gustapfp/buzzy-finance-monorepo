@@ -9,6 +9,9 @@ import type {
   CategoryResponse,
   CategoryUpdateRequest,
   RecordDeleteRequest,
+  TagCreateRequest,
+  TagResponse,
+  TagUpdateRequest,
 } from "./types";
 
 export const personWithStartingSet = async (request: Request): Promise<string> => {
@@ -49,6 +52,34 @@ export const archiveCategoryController = async (request: RecordDeleteRequest, re
   try {
     const userId = await personWithStartingSet(request);
     await categoryModel.archiveCategory(userId, request.params.id);
+    return response.status(204).end();
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const createTagController = async (request: TagCreateRequest, response: TagResponse) => {
+  try {
+    const userId = await personWithStartingSet(request);
+    return response.status(201).json(await categoryModel.createTag(userId, request.params.id, request.body));
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const updateTagController = async (request: TagUpdateRequest, response: TagResponse) => {
+  try {
+    const userId = await personWithStartingSet(request);
+    return response.status(200).json(await categoryModel.updateTag(userId, request.params.id, request.body));
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const archiveTagController = async (request: RecordDeleteRequest, response: Response) => {
+  try {
+    const userId = await personWithStartingSet(request);
+    await categoryModel.archiveTag(userId, request.params.id);
     return response.status(204).end();
   } catch (err) {
     return handleUnexpectedError(err, response);

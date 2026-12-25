@@ -3,26 +3,38 @@ import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
 import {
   ARCHIVE_CATEGORY_STATEMENT,
+  ARCHIVE_TAG_STATEMENT,
   COPY_STARTING_SET_STATEMENT,
   GET_ACTIVE_CATEGORY_BY_ORIGIN_KEY_STATEMENT,
   GET_CATEGORY_NAME_HOLDER_STATEMENT,
   GET_CATEGORY_STATEMENT,
+  GET_TAG_NAME_HOLDER_STATEMENT,
+  GET_TAG_STATEMENT,
   HAS_ANY_CATEGORY_STATEMENT,
   INSERT_CATEGORY_STATEMENT,
+  INSERT_TAG_STATEMENT,
   LIST_CATEGORIES_STATEMENT,
-  NAME_MAX_LENGTH,
+  LIST_TAGS_STATEMENT,
   STARTING_SET,
   UPDATE_CATEGORY_STATEMENT,
+  UPDATE_TAG_STATEMENT,
 } from "./consts";
 import {
+  categoryIsArchived,
   categoryNameTaken,
   categoryNotFound,
   comparisonKey,
   isCategoryKind,
+  isSameUuid,
   isUuid,
   kindIsFixed,
-  textWithin,
+  readName,
+  readUpdate,
+  tagCategoryIsFixed,
+  tagNameTaken,
+  tagNotFound,
   toCategoryBody,
+  toTagBody,
   transferCategoryIsKept,
 } from "./helpers";
 import type {
@@ -31,7 +43,12 @@ import type {
   CategoryResponseBody,
   CategoryUpdateRequestBody,
   NameClaim,
+  NamedRecordUpdate,
   OriginCategory,
+  Tag,
+  TagCreateRequestBody,
+  TagResponseBody,
+  TagUpdateRequestBody,
 } from "./types";
 
 // One INSERT, so the set arrives whole or not at all; of two copies at once, the second waits and adds nothing.
@@ -49,10 +66,14 @@ const ensureStartingSet = async (userId: string): Promise<void> => {
   ]);
 };
 
+const listTags = async (userId: string, includeArchived: boolean): Promise<Tag[]> =>
+  (await DB.query(LIST_TAGS_STATEMENT, [userId, includeArchived])).rows;
+
 const listCategories = async (userId: string, includeArchived: boolean): Promise<CategoryResponseBody[]> => {
   const result = await DB.query(LIST_CATEGORIES_STATEMENT, [userId, includeArchived]);
   const categories: Category[] = result.rows;
-  return categories.map((category) => toCategoryBody(category, []));
+  const tags = await listTags(userId, includeArchived);
+  return categories.map((category) => toCategoryBody(category, tags));
 };
 
 const findCategory = async (userId: string, id: string): Promise<Category> => {
@@ -84,7 +105,7 @@ const createCategory = async (
   userId: string,
   body: CategoryCreateRequestBody | undefined,
 ): Promise<CategoryResponseBody> => {
-  const name = textWithin(body?.name, 1, NAME_MAX_LENGTH);
+  const name = readName(body?.name);
   const kind = body?.kind;
   if (name === undefined || !isCategoryKind(kind)) {
     throw new InvalidFieldsError(null, [
@@ -102,49 +123,45 @@ const createCategory = async (
   return toCategoryBody(result.rows[0], []);
 };
 
+const updateValues = (id: string, userId: string, { name, isRenamed, isRestored }: NamedRecordUpdate): unknown[] => [
+  id,
+  userId,
+  isRenamed ? name : null,
+  isRenamed ? comparisonKey(name) : null,
+  isRestored,
+];
+
 const updateCategory = async (
   userId: string,
   id: string,
   body: CategoryUpdateRequestBody = {},
 ): Promise<CategoryResponseBody> => {
   const current = await findCategory(userId, id);
-  const name = body.name === undefined ? current.name : textWithin(body.name, 1, NAME_MAX_LENGTH);
-  const kindIsUnknown = body.kind !== undefined && !isCategoryKind(body.kind);
-  const archivedIsInvalid = body.archived !== undefined && body.archived !== false;
-  if (name === undefined || kindIsUnknown || archivedIsInvalid) {
-    throw new InvalidFieldsError(null, [
-      ...(name === undefined ? ["name"] : []),
-      ...(kindIsUnknown ? ["kind"] : []),
-      ...(archivedIsInvalid ? ["archived"] : []),
-    ]);
+  const update = readUpdate(body, current);
+  if (body.kind !== undefined && !isCategoryKind(body.kind)) {
+    update.invalidFields.push("kind");
+  }
+  if (update.invalidFields.length > 0) {
+    throw new InvalidFieldsError(null, update.invalidFields);
   }
   if (body.kind !== undefined && body.kind !== current.kind) {
     throw kindIsFixed();
   }
-  const isRenamed = name !== current.name;
-  const isRestored = body.archived === false && current.archived_at !== null;
-  if (!isRenamed && !isRestored) {
-    return toCategoryBody(current, []);
+  const tags = await listTags(userId, false);
+  if (!update.isRenamed && !update.isRestored) {
+    return toCategoryBody(current, tags);
   }
-  const nameKey = comparisonKey(name);
   const result = await claimName({
     holderStatement: GET_CATEGORY_NAME_HOLDER_STATEMENT,
-    holderValues: [userId, nameKey, id],
+    holderValues: [userId, comparisonKey(update.name), id],
     taken: categoryNameTaken,
-    write: () =>
-      DB.query(UPDATE_CATEGORY_STATEMENT, [
-        id,
-        userId,
-        isRenamed ? name : null,
-        isRenamed ? nameKey : null,
-        isRestored,
-      ]),
+    write: () => DB.query(UPDATE_CATEGORY_STATEMENT, updateValues(id, userId, update)),
   });
   const updated: Category | undefined = result.rows[0];
   if (!updated) {
     throw categoryNotFound();
   }
-  return toCategoryBody(updated, []);
+  return toCategoryBody(updated, tags);
 };
 
 const archiveCategory = async (userId: string, id: string): Promise<void> => {
@@ -153,6 +170,72 @@ const archiveCategory = async (userId: string, id: string): Promise<void> => {
     throw transferCategoryIsKept();
   }
   await DB.query(ARCHIVE_CATEGORY_STATEMENT, [id, userId]);
+};
+
+const findTag = async (userId: string, id: string): Promise<Tag> => {
+  const result = isUuid(id) ? await DB.query(GET_TAG_STATEMENT, [id, userId]) : undefined;
+  const tag: Tag | undefined = result?.rows[0];
+  if (!tag) {
+    throw tagNotFound();
+  }
+  return tag;
+};
+
+const createTag = async (
+  userId: string,
+  categoryId: string,
+  body: TagCreateRequestBody | undefined,
+): Promise<TagResponseBody> => {
+  const category = await findCategory(userId, categoryId);
+  const name = readName(body?.name);
+  if (name === undefined) {
+    throw new InvalidFieldsError(null, ["name"]);
+  }
+  if (category.archived_at !== null) {
+    throw categoryIsArchived();
+  }
+  const nameKey = comparisonKey(name);
+  const result = await claimName({
+    holderStatement: GET_TAG_NAME_HOLDER_STATEMENT,
+    holderValues: [category.id, nameKey, null],
+    taken: tagNameTaken,
+    write: () => DB.query(INSERT_TAG_STATEMENT, [category.id, userId, name, nameKey]),
+  });
+  const tag: Tag | undefined = result.rows[0];
+  if (!tag) {
+    throw categoryIsArchived();
+  }
+  return toTagBody(tag);
+};
+
+const updateTag = async (userId: string, id: string, body: TagUpdateRequestBody = {}): Promise<TagResponseBody> => {
+  const current = await findTag(userId, id);
+  const update = readUpdate(body, current);
+  if (update.invalidFields.length > 0) {
+    throw new InvalidFieldsError(null, update.invalidFields);
+  }
+  if (body.category_id !== undefined && !isSameUuid(body.category_id, current.category_id)) {
+    throw tagCategoryIsFixed();
+  }
+  if (!update.isRenamed && !update.isRestored) {
+    return toTagBody(current);
+  }
+  const result = await claimName({
+    holderStatement: GET_TAG_NAME_HOLDER_STATEMENT,
+    holderValues: [current.category_id, comparisonKey(update.name), id],
+    taken: tagNameTaken,
+    write: () => DB.query(UPDATE_TAG_STATEMENT, updateValues(id, userId, update)),
+  });
+  const updated: Tag | undefined = result.rows[0];
+  if (!updated) {
+    throw tagNotFound();
+  }
+  return toTagBody(updated);
+};
+
+const archiveTag = async (userId: string, id: string): Promise<void> => {
+  await findTag(userId, id);
+  await DB.query(ARCHIVE_TAG_STATEMENT, [id, userId]);
 };
 
 const findActiveByOriginKey = async (userId: string, originKey: string): Promise<OriginCategory | null> => {
@@ -167,6 +250,9 @@ export const categoryModel = {
   createCategory,
   updateCategory,
   archiveCategory,
+  createTag,
+  updateTag,
+  archiveTag,
   findActiveByOriginKey,
 };
 

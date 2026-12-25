@@ -114,3 +114,73 @@ WHERE
   AND origin_key = $2
   AND archived_at IS NULL;
 `;
+
+export const LIST_TAGS_STATEMENT = `
+SELECT tags.*
+FROM tags
+JOIN categories ON categories.id = tags.category_id
+WHERE
+  categories.user_id = $1
+  AND (tags.archived_at IS NULL OR $2)
+ORDER BY
+  tags.name_key COLLATE "C";
+`;
+
+export const GET_TAG_STATEMENT = `
+SELECT tags.*
+FROM tags
+JOIN categories ON categories.id = tags.category_id
+WHERE
+  tags.id = $1
+  AND categories.user_id = $2;
+`;
+
+export const GET_TAG_NAME_HOLDER_STATEMENT = `
+SELECT archived_at
+FROM tags
+WHERE
+  category_id = $1
+  AND name_key = $2
+  AND id IS DISTINCT FROM $3;
+`;
+
+// The lock makes a category that is being archived at the same moment answer no row.
+export const INSERT_TAG_STATEMENT = `
+INSERT INTO tags (category_id, name, name_key)
+SELECT id, $3, $4
+FROM categories
+WHERE
+  id = $1
+  AND user_id = $2
+  AND archived_at IS NULL
+FOR SHARE
+RETURNING *;
+`;
+
+export const UPDATE_TAG_STATEMENT = `
+UPDATE tags
+SET
+  name = COALESCE($3, tags.name),
+  name_key = COALESCE($4, tags.name_key),
+  archived_at = CASE WHEN $5 THEN NULL ELSE tags.archived_at END,
+  updated_at = timezone('utc', now())
+FROM categories
+WHERE
+  tags.id = $1
+  AND categories.id = tags.category_id
+  AND categories.user_id = $2
+RETURNING tags.*;
+`;
+
+export const ARCHIVE_TAG_STATEMENT = `
+UPDATE tags
+SET
+  archived_at = timezone('utc', now()),
+  updated_at = timezone('utc', now())
+FROM categories
+WHERE
+  tags.id = $1
+  AND categories.id = tags.category_id
+  AND categories.user_id = $2
+  AND tags.archived_at IS NULL;
+`;
