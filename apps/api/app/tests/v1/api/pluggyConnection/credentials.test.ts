@@ -7,6 +7,7 @@ import {
   UNREACHABLE,
   World,
   connectionOf,
+  itemAnswer,
   jsonOf,
   newCredentials,
   save,
@@ -148,5 +149,58 @@ describe("GET /api/v1/pluggy-connection", () => {
       expect(await connectionOf(person)).toEqual({ status: 200, body: NOTHING_SAVED });
     }
     expect(pluggyFakeRequests()).toEqual([]);
+  });
+});
+
+describe("credentials beside banks", () => {
+  test("C5 an add authenticates with the saved pair", async () => {
+    const stored = await world.connect(world.ana);
+    await world.addBank(world.ana, stored);
+    const { clientId, clientSecret } = stored;
+
+    const auth = pluggyFakeRequests().filter(({ path }) => path === "/auth");
+    expect(auth.map(({ method, body }) => [method, JSON.parse(body ?? "")])).toEqual([
+      ["POST", { clientId, clientSecret }],
+    ]);
+  });
+
+  test("C9 a refused save keeps the stored pair", async () => {
+    const stored = await world.connect(world.ana);
+    const before = await world.connectionRow(world.ana);
+
+    expect((await save(world.ana, newCredentials())).status).toBe(422);
+    expect(await world.connectionRow(world.ana)).toEqual(before);
+
+    const { status } = await world.addBank(world.ana, stored);
+    expect(status).toBe(201);
+    expect(JSON.parse(pluggyFakeRequests()[0]?.body ?? "")).toEqual({
+      clientId: stored.clientId,
+      clientSecret: stored.clientSecret,
+    });
+  });
+
+  test("C14 a different client id leaves both banks as they were", async () => {
+    const first = await world.connect(world.ana);
+    const healthy = await world.addBank(world.ana, first);
+    const needy = await world.addBank(world.ana, first, { item: itemAnswer("WAITING_USER_INPUT") });
+    const before = await world.bankRows(world.ana);
+
+    const second = await world.connect(world.ana);
+
+    expect(await world.bankRows(world.ana)).toEqual(before);
+    expect((await connectionOf(world.ana)).body).toMatchObject({
+      client_id: second.clientId,
+      items: [
+        { id: healthy.id, attention_reason: null },
+        { id: needy.id, attention_reason: "bank_needs_person" },
+      ],
+    });
+  });
+
+  test("C32 bob never sees ana's bank", async () => {
+    await world.addBank(world.ana, await world.connect(world.ana));
+    const { clientId } = await world.connect(world.bob);
+
+    expect((await connectionOf(world.bob)).body).toEqual({ client_id: clientId, attention_reason: null, items: [] });
   });
 });

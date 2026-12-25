@@ -2,7 +2,7 @@ import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
 import type { PluggyCredentials } from "infra/pluggy/types";
 import { asRecord, isUuid } from "infra/utils";
 import { CLIENT_SECRET_MAX_LENGTH } from "./consts";
-import type { PluggyConnectionSaveRequestBody } from "./types";
+import type { BankAddRequestBody, PluggyConnectionSaveRequestBody } from "./types";
 
 export const credentialsFrom = (body: PluggyConnectionSaveRequestBody | undefined): PluggyCredentials => {
   const { client_id: clientId, client_secret: sent } = asRecord(body);
@@ -15,4 +15,12 @@ export const credentialsFrom = (body: PluggyConnectionSaveRequestBody | undefine
     ...(isUuid(clientId) ? [] : ["client_id"]),
     ...(secretIsValid ? [] : ["client_secret"]),
   ]);
+};
+
+export const itemIdFrom = (body: BankAddRequestBody | undefined): string => {
+  const { item_id: itemId } = asRecord(body);
+  if (!isUuid(itemId)) {
+    throw new InvalidFieldsError(["item_id"]);
+  }
+  return itemId.toLowerCase();
 };

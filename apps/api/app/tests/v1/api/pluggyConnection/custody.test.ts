@@ -11,13 +11,19 @@ import {
   DOWN,
   SECRET_EXPIRED,
   SECRET_REFUSED,
+  UNREACHABLE,
   World,
+  add,
   brokenAfterTheSecret,
+  connectionOf,
   expectNoPieceOf,
+  itemAnswer,
+  jsonOf,
   newCredentials,
   onlyTheRandomPart,
   save,
 } from "./support";
+import type { Credentials } from "./support";
 
 const STORED_SECRET = /^v1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 
@@ -129,7 +135,7 @@ describe("authenticateConnection", () => {
     const refused = await personWithRow("refused", SECRET_REFUSED);
     const silent = await personWithRow("silent", DOWN);
     const itemId = randomUUID();
-    world.pluggyHasItem(healthy.credentials, itemId, "UPDATED");
+    world.pluggyHasItem(healthy.credentials, itemId, itemAnswer("UPDATED"));
 
     const answers = await authenticate([healthy.id, expired.id, refused.id, silent.id], itemId);
 
@@ -179,4 +185,92 @@ test("C125 a body that is not JSON is a 400 and no piece of it comes back or is 
   expect(output).toContain("/api/v1/pluggy-connection");
   expectNoPieceOf(credentials.clientSecret, output);
   expect(pluggyFakeRequests()).toEqual([]);
+});
+
+describe("a stored secret that does not decrypt", () => {
+  let credentials: Credentials;
+  let itemId: string;
+  let stored: string;
+
+  beforeEach(async () => {
+    credentials = await world.connect(world.ana);
+    itemId = randomUUID();
+    world.pluggyHasItem(credentials, itemId, itemAnswer("UPDATED"));
+    stored = (await world.connectionRow(world.ana)).client_secret;
+  });
+
+  const store = async (value: string) => await world.updateConnection(world.ana, "client_secret", value);
+
+  const oneCharacterChanged = (part: number) => {
+    const parts = stored.split(".");
+    const text = parts[part] ?? "";
+    parts[part] = `${text.startsWith("A") ? "B" : "A"}${text.slice(1)}`;
+    return parts.join(".");
+  };
+
+  test("C24 a stored secret that does not decrypt is a 503 and nobody's fault", async () => {
+    const altered = [1, 2, 3].map(oneCharacterChanged);
+    for (const value of [...altered, stored.replace(/^v1/, "v2"), "v1.x"]) {
+      expect(value).not.toBe(stored);
+      await store(value);
+
+      expect(await jsonOf(await add(world.ana, itemId))).toMatchObject({ status: 503, body: UNREACHABLE });
+      expect((await connectionOf(world.ana)).body).toMatchObject({ attention_reason: null, items: [] });
+    }
+    expect(pluggyFakeRequests()).toEqual([]);
+    expect(await world.count("pluggy_items")).toBe(0);
+  });
+
+  test("C25 a secret copied to another person's row does not decrypt", async () => {
+    await world.connect(world.bob);
+    await world.updateConnection(world.bob, "client_id", credentials.clientId);
+    await world.updateConnection(world.bob, "client_secret", stored);
+
+    expect((await add(world.bob, itemId)).status).toBe(503);
+    expect(pluggyFakeRequests()).toEqual([]);
+  });
+
+  test("C26 putting the stored value back is enough to add again", async () => {
+    await store(oneCharacterChanged(3));
+    expect((await add(world.ana, itemId)).status).toBe(503);
+
+    await store(stored);
+    expect((await add(world.ana, itemId)).status).toBe(201);
+  });
+
+  test("C27 a failed decryption logs one line without the stored value", async () => {
+    const value = oneCharacterChanged(3);
+    await store(value);
+    const before = (await tracing.outputSoFar()).length;
+
+    expect((await add(world.ana, itemId, tracing.origin)).status).toBe(503);
+
+    const output = (await tracing.outputSoFar()).slice(before);
+    expect(output.split("\n").filter((line) => /decrypt/i.test(line))).toHaveLength(1);
+    expect(output).not.toContain(value);
+    expect(output).not.toContain(value.split(".")[3]);
+  });
+});
+
+test("C29 at trace level the output holds neither the secret nor the API key", async () => {
+  const [accepted, refused] = [newCredentials(), newCredentials()];
+  world.pluggyAccepts(accepted);
+  const itemId = randomUUID();
+  world.pluggyHasItem(accepted, itemId, itemAnswer("UPDATED"));
+  const { cookie } = world.ana;
+  const { origin } = tracing;
+
+  expect((await save(world.ana, accepted, origin)).status).toBe(200);
+  expect((await save(world.ana, refused, origin)).status).toBe(422);
+  const broken = brokenAfterTheSecret(accepted);
+  expect((await callApi("PUT", "/pluggy-connection", { cookie, body: broken, origin })).status).toBe(400);
+  expect((await add(world.ana, itemId, origin)).status).toBe(201);
+
+  const output = await tracing.outputSoFar();
+  expect(output).toContain("/api/v1/pluggy-connection/items");
+  for (const { clientSecret } of [accepted, refused]) {
+    expect(output).not.toContain(clientSecret);
+    expectNoPieceOf(clientSecret, output);
+  }
+  expect(output).not.toContain(accepted.apiKey);
 });

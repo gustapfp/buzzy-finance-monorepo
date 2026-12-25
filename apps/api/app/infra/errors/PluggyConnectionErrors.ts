@@ -36,3 +36,27 @@ export class PluggyConnectionChangedError extends BaseError {
     });
   }
 }
+
+export class PluggyNotConnectedError extends BaseError {
+  constructor() {
+    super({
+      cause: null,
+      name: "pluggy_not_connected",
+      message: "Salve o client id e o client secret antes de adicionar um banco",
+      action: "Salve suas credenciais do MeuPluggy e tente de novo",
+      status_code: 409,
+    });
+  }
+}
+
+export class PluggyItemUnknownError extends BaseError {
+  constructor(itemId: string) {
+    super({
+      cause: null,
+      name: "pluggy_item_unknown",
+      message: `Não encontramos o item ${itemId} no seu MeuPluggy. Confira o id no Passport`,
+      action: "Copie o id do item de novo e tente outra vez",
+      status_code: 422,
+    });
+  }
+}

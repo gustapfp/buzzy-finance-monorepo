@@ -26,6 +26,10 @@ export const SECRET_REFUSED = refusal(401, "CLIENT_KEYS_UNAUTHORIZED");
 export const SECRET_EXPIRED = refusal(401, "CLIENT_SECRET_EXPIRED");
 export const DOWN = { status: 500, body: {} };
 
+export const itemAnswer = (status: string, fields: Json = {}) => ({ status: 200, body: { status, ...fields } });
+
+type NewBank = { item?: PluggyFakeAnswer };
+
 export type Credentials = { clientId: string; clientSecret: string; apiKey: string };
 
 export const newCredentials = (): Credentials => ({
@@ -91,12 +95,12 @@ export class World {
     this.publish();
   }
 
-  pluggyHasItem({ clientId }: Credentials, itemId: string, answer: string | PluggyFakeAnswer) {
+  pluggyHasItem({ clientId }: Credentials, itemId: string, answer: PluggyFakeAnswer) {
     const client = this.clients[clientId];
     if (!client) {
       throw new Error("Pluggy does not know this client yet");
     }
-    client.items[itemId] = typeof answer === "string" ? { status: 200, body: { status: answer } } : answer;
+    client.items[itemId] = answer;
     this.publish();
   }
 
@@ -107,6 +111,27 @@ export class World {
     expect(response.status).toBe(200);
     this.publish();
     return credentials;
+  }
+
+  // The requests of the add itself are what `pluggyFakeRequests` then lists.
+  async addBank(person: SignedInPerson, credentials: Credentials, { item = itemAnswer("UPDATED") }: NewBank = {}) {
+    const itemId = randomUUID();
+    this.pluggyHasItem(credentials, itemId, item);
+    const { status, body } = await jsonOf(await add(person, itemId));
+    expect(status).toBe(201);
+    return { itemId, id: String(body.id), status };
+  }
+
+  async bankRows(person: SignedInPerson) {
+    const { rows } = await this.client.query(
+      `SELECT pluggy_items.*
+      FROM pluggy_items
+      JOIN pluggy_connections ON pluggy_connections.id = connection_id
+      WHERE user_id = $1
+      ORDER BY pluggy_items.created_at`,
+      [person.id],
+    );
+    return rows;
   }
 
   async connectionRow(person: SignedInPerson) {
@@ -124,11 +149,19 @@ export class World {
   }
 }
 
-export const save = async ({ cookie }: SignedInPerson, { clientId, clientSecret }: Credentials) =>
+export const save = async (
+  { cookie }: SignedInPerson,
+  { clientId, clientSecret }: Omit<Credentials, "apiKey">,
+  origin?: string,
+) =>
   await callApi("PUT", "/pluggy-connection", {
     cookie,
     body: { client_id: clientId, client_secret: clientSecret },
+    origin,
   });
+
+export const add = async ({ cookie }: SignedInPerson, itemId: string, origin?: string) =>
+  await callApi("POST", "/pluggy-connection/items", { cookie, body: { item_id: itemId }, origin });
 
 export const connectionOf = async ({ cookie }: SignedInPerson) =>
   await jsonOf(await callApi("GET", "/pluggy-connection", { cookie }));
