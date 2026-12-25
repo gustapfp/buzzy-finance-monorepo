@@ -28,18 +28,15 @@ export interface SessionUser {
   user: User;
 }
 
-// ------ SCHEMAS ------
-
 export interface LoginRequestBody {
   email: string;
   password: string;
 }
-export type LoginRequest = Request<Record<string, never>, any, LoginRequestBody>;
+export type LoginRequest = Request<Record<string, never>, any, LoginRequestBody | undefined>;
 
 export type LoginResponseBody = Record<string, never>;
 export type LoginResponse = Response<LoginResponseBody>;
 
-// --- Google sign-in ---
 export type GoogleRefusalCode =
   | "access_denied"
   | "email_not_verified"

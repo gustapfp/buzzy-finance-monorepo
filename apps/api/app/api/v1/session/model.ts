@@ -9,14 +9,18 @@ import { DB } from "infra/database/database";
 import { GOOGLE_STATE_IS_FRESH_STATEMENT, GOOGLE_STATE_MAX_AGE_SECONDS } from "./consts";
 import { GoogleRedirect, GoogleRefusalCode, LoginRequestBody } from "./types";
 
-const login = async (request: Request<Record<string, never>, unknown, LoginRequestBody>, response: Response) => {
+const login = async (
+  request: Request<Record<string, never>, unknown, LoginRequestBody | undefined>,
+  response: Response,
+) => {
   try {
+    const { email, password } = request.body ?? { email: "", password: "" };
     const auth = await getAuth();
     const headers = await toAuthHeaders(request.headers);
     const webResponse = await auth.api.signInEmail({
       body: {
-        email: request.body.email,
-        password: request.body.password,
+        email,
+        password,
       },
       headers,
       asResponse: true,
