@@ -6,9 +6,6 @@ export type ConnectionPeer = {
   headers: IncomingHttpHeaders;
 };
 
-// ------ SCHEMAS ------
-
-// --- POST ---
 export interface InvitationCreateRequestBody {
   email?: unknown;
 }

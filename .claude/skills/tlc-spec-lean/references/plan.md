@@ -93,6 +93,19 @@ sandbox. An `assumed` row is settled before the plan is presented: a spike - the
 throwaway script - turns it into `sandbox`; when you cannot run one, it is an open question marked
 `blocks`, and the plan waits on it. `None - <why no third party is touched>` is complete.
 
+## Account for every outside value
+
+A status, code or type the plan branches on comes from a closed list someone else owns, and the
+value nobody mentions falls into the catch-all in silence. For each such field, open the reference
+and give every value it documents a row in `## External values`: what it becomes, and the criterion
+that says so. Rows, not "and the others": a value found in research and left out of the table is
+the gap.
+
+A value only the catch-all takes is written `default - criterion <n> - user: "<their words>"`. Ask
+those together, by name, with what the reference says each one means; one answer may cover several
+rows. The value the reference does not document stays the catch-all criterion's own case. `None -
+<why no outside value is branched on>` is complete.
+
 ## Walk the surfaces
 
 Each kind of surface carries the same decisions every time. Walk the row for every surface this
@@ -407,6 +420,15 @@ stateDiagram-v2
 2. IF <undesired condition> THEN the system SHALL <response>
    - <example> → <result>; <the strong case> → <result>
 3. WHEN <who> <gesture> THEN the system SHALL show the <screen> in `<image>` (`<structural capture>`)
+
+## External values
+
+| Field | Value | Becomes | Settled by |
+| --- | --- | --- | --- |
+| `<field>` ([reference](<link>)) | `<documented value>` | <outcome> | criterion <n> |
+| `<field>` | `<documented value>` | <the catch-all's outcome> | default - criterion <n> - user: "<their words>" |
+
+<Or:> None - <why no outside value is branched on>
 
 ## Out of scope
 

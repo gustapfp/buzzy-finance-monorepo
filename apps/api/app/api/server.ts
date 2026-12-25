@@ -7,6 +7,7 @@ import cookieParser from "cookie-parser";
 import { googleCallbackController } from "./v1/session/controller";
 import { GOOGLE_CALLBACK_PATH } from "./v1/session/consts";
 import { refuseUnlessDirect } from "./v1/invitations/controller";
+import { limitRequests } from "./requestLimit/controller";
 import { hideUnreadableBody } from "./v1/utils";
 import { encryptionKey } from "infra/custody/secretCustody";
 
@@ -19,6 +20,7 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   logger.info({ method: req.method, path: req.path }, "incoming request");
   next();
 });
+app.use(limitRequests);
 app.use(cookieParser());
 
 app.use((req: Request, _res: Response, next: NextFunction) => {

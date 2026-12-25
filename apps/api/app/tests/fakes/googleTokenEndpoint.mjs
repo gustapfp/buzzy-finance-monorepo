@@ -1,4 +1,4 @@
-// Test-only preload (`--import`), loaded by the `test` and `watch` scripts and never by `dev` or `start`.
+// Test-only preload (`--import`), loaded by the `start:e2e`, `test` and `watch` scripts and never by `dev` or `start`.
 // Plain JavaScript: Node also preloads it into worker threads (pino's log transport), which have no tsx loader.
 // Better Auth's Google provider has Google's token address built in, so the API process answers it here.
 // The authorization code is base64url JSON of the ID token claims a test wants; any other code is refused

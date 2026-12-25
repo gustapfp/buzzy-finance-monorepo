@@ -1,12 +1,5 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
-
-const ALGORITHM = "aes-256-gcm";
-const VERSION = "v1";
-const KEY_BYTES = 32;
-const IV_BYTES = 12;
-const TAG_BYTES = 16;
-// The value of .env.development, which is public. infra/prod/deploy.sh refuses the same one.
-const DEVELOPMENT_KEY = "YnV6enktbG9jYWwtb25seS1ub3QtcHJvZHVjdGlvbiE=";
+import { ALGORITHM, DEVELOPMENT_KEY, IV_BYTES, KEY_BYTES, TAG_BYTES, VERSION } from "./consts";
 
 // Node decodes base64 leniently, so a value counts only when encoding it again gives the same text.
 const decode = (text: string, encoding: "base64" | "base64url"): Buffer | null => {

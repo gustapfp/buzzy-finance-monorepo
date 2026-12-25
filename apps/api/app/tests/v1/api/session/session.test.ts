@@ -1,5 +1,5 @@
 import http from "http";
-import { DB_POOL } from "infra/database/database";
+import { DB, DB_POOL } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import {
   applyMigrations,
@@ -49,9 +49,6 @@ describe("Session API", () => {
     await waitForServices();
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGIN – Success
-  // ──────────────────────────────────────────────────────────────────
   describe("POST /v1/session/login – Successful Login", () => {
     beforeEach(async () => {
       client = await DB_POOL.connect();
@@ -164,11 +161,23 @@ describe("Session API", () => {
       const oldest = await getCurrentUser(cookies[0], { "User-Agent": "agent-0" });
       expect(oldest.status).toBe(200);
     });
+
+    it("logs in with the email in another case", async () => {
+      const response = await loginRequest(
+        { email: TEST_USER.email.toUpperCase(), password: TEST_USER.password },
+        { "User-Agent": "jest-test-agent" },
+      );
+
+      expect(response.status).toBe(200);
+      const cookie = extractSessionCookie(response);
+      expect(cookie).toContain("better-auth.session_token=");
+
+      const current = await getCurrentUser(cookie);
+      expect(current.status).toBe(200);
+      expect(await current.json()).toMatchObject({ user: { username: TEST_USER.username, email: TEST_USER.email } });
+    });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGIN – Failure
-  // ──────────────────────────────────────────────────────────────────
   describe("POST /v1/session/login – Failed Login", () => {
     beforeEach(async () => {
       client = await DB_POOL.connect();
@@ -240,8 +249,6 @@ describe("Session API", () => {
         { "User-Agent": "jest-test-agent" },
       );
 
-      // The controller passes the value straight to findOneByEmail, which will
-      // not find a matching row → NotFoundError → wrapped as UnauthorizedError
       expect(response.status).toBe(401);
     });
 
@@ -270,17 +277,12 @@ describe("Session API", () => {
     });
 
     it("returns 200 when User-Agent header is not explicitly set (fetch injects its own)", async () => {
-      // Note: The native fetch API always injects a default User-Agent header,
-      // so this test validates that a fetch-default User-Agent is accepted.
-      // In a real browser/client scenario where User-Agent is truly absent,
-      // getUserAgent() would throw UnauthorizedError (401).
       const response = await fetch(LOGIN_URL, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: TEST_USER.email, password: TEST_USER.password }),
       });
 
-      // fetch always sends its own User-Agent, so the server accepts it
       expect(response.status).toBe(200);
     });
 
@@ -326,23 +328,8 @@ describe("Session API", () => {
 
       expect(response.status).toBe(401);
     });
-
-    it("returns 401 when password has correct value but email casing differs from stored email", async () => {
-      // findOneByEmail does exact match – uppercase email should fail if DB query is case-sensitive
-      const response = await loginRequest(
-        { email: TEST_USER.email.toUpperCase(), password: TEST_USER.password },
-        { "User-Agent": "jest-test-agent" },
-      );
-
-      // Depending on whether the query is ILIKE or LOWER, this either succeeds or 401s.
-      // We just assert it doesn't 500.
-      expect([200, 401]).toContain(response.status);
-    });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGIN – HTTP Method enforcement
-  // ──────────────────────────────────────────────────────────────────
   describe("POST /v1/session/login – Method enforcement", () => {
     it("returns 405 for GET requests", async () => {
       const response = await fetch(LOGIN_URL, { method: "GET" });
@@ -364,9 +351,6 @@ describe("Session API", () => {
     });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGOUT – Success
-  // ──────────────────────────────────────────────────────────────────
   describe("DELETE /v1/session/logout – Successful Logout", () => {
     beforeEach(async () => {
       client = await DB_POOL.connect();
@@ -405,9 +389,6 @@ describe("Session API", () => {
     });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGOUT – Failure
-  // ──────────────────────────────────────────────────────────────────
   describe("DELETE /v1/session/logout – Failed Logout", () => {
     beforeEach(async () => {
       client = await DB_POOL.connect();
@@ -435,7 +416,6 @@ describe("Session API", () => {
     });
 
     it("returns 401 when trying to logout with an already-logged-out session", async () => {
-      // Login and logout
       const loginRes = await loginRequest(
         { email: TEST_USER.email, password: TEST_USER.password },
         { "User-Agent": "jest-test-agent" },
@@ -443,7 +423,6 @@ describe("Session API", () => {
       const cookie = extractSessionCookie(loginRes);
       await logoutRequest(cookie);
 
-      // Try to logout again with the same cookie
       const response = await logoutRequest(cookie);
       expect(response.status).toBe(401);
     });
@@ -476,9 +455,6 @@ describe("Session API", () => {
     });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGOUT – HTTP Method enforcement
-  // ──────────────────────────────────────────────────────────────────
   describe("DELETE /v1/session/logout – Method enforcement", () => {
     it("returns 405 for GET requests", async () => {
       const response = await fetch(LOGOUT_URL, { method: "GET" });
@@ -504,9 +480,6 @@ describe("Session API", () => {
     });
   });
 
-  // ──────────────────────────────────────────────────────────────────
-  // LOGIN edge cases – content type & body shape
-  // ──────────────────────────────────────────────────────────────────
   describe("POST /v1/session/login – Edge cases", () => {
     beforeEach(async () => {
       client = await DB_POOL.connect();
@@ -519,14 +492,20 @@ describe("Session API", () => {
       }
     });
 
-    it("returns an error when Content-Type header is missing", async () => {
-      const response = await fetch(LOGIN_URL, {
-        method: "POST",
-        body: JSON.stringify({ email: TEST_USER.email, password: TEST_USER.password }),
-      });
+    it.each<[string, RequestInit]>([
+      [
+        "the right credentials without a Content-Type header",
+        { body: JSON.stringify({ email: TEST_USER.email, password: TEST_USER.password }) },
+      ],
+      ["no body at all", {}],
+    ])("answers 401 to %s, with no cookie and no session", async (_, init) => {
+      const response = await fetch(LOGIN_URL, { method: "POST", ...init });
 
-      // Express won't parse the body without Content-Type: application/json
-      expect(response.status).not.toBe(200);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toEqual(UNAUTHORIZED_BODY);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      const sessions = await DB.query("SELECT count(*)::int AS cnt FROM session", []);
+      expect(sessions.rows[0].cnt).toBe(0);
     });
 
     it("returns an error when body is not valid JSON", async () => {
@@ -575,14 +554,16 @@ describe("Session API", () => {
       expect(response.status).toBe(401);
     });
 
-    it("returns 401 when email has leading/trailing whitespace and does not match", async () => {
+    it("returns 401 without a cookie or a session when the email has leading/trailing spaces", async () => {
       const response = await loginRequest(
         { email: `  ${TEST_USER.email}  `, password: TEST_USER.password },
         { "User-Agent": "jest-test-agent" },
       );
 
-      // Exact match should fail with whitespace
-      expect([200, 401]).toContain(response.status);
+      expect(response.status).toBe(401);
+      expect(response.headers.getSetCookie()).toEqual([]);
+      const sessions = await DB.query("SELECT count(*)::int AS cnt FROM session", []);
+      expect(sessions.rows[0].cnt).toBe(0);
     });
   });
 

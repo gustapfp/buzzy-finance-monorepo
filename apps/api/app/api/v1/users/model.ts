@@ -1,7 +1,8 @@
 import { DB, DB_POOL } from "infra/database/database";
 import { assertUsernameIsFree, passwordLengthIsValid, usernameIsValid } from "./helpers";
 import { routeNotFound } from "../utils";
-import { USERNAME_UNIQUE_CONSTRAINT, uniqueViolationOf } from "infra/database/uniqueViolation";
+import { USERNAME_UNIQUE_CONSTRAINT } from "infra/database/consts";
+import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { logger } from "api/utils/logger";
 import { activationLink, libraryStatusCode } from "api/utils/auth";
 import { NotFoundError } from "infra/errors/NotFoundError";
@@ -40,7 +41,8 @@ import {
   COMPLETE_INVITATION_STATEMENT,
   INSERT_CREDENTIAL_ACCOUNT_STATEMENT,
 } from "./consts";
-import { PERMISSIONS, Permission, SIGNED_IN_PERMISSIONS, isValidPermission } from "infra/auth/authorization";
+import { PERMISSIONS, Permission, isValidPermission } from "infra/auth/authorization";
+import { SIGNED_IN_PERMISSIONS } from "infra/auth/consts";
 import { ConflictError } from "infra/errors/ConflictError";
 import { PermissionError } from "infra/errors/PermissionError";
 import { ForbiddenError } from "infra/errors/ForbiddenError";

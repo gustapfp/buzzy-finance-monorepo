@@ -1,6 +1,6 @@
 import { DB, DB_POOL } from "infra/database/database";
 import { mailManager } from "infra/email/mailManager";
-import { SIGNED_IN_PERMISSIONS } from "infra/auth/authorization";
+import { SIGNED_IN_PERMISSIONS } from "infra/auth/consts";
 import { SET_USER_PERMISSIONS_STATEMENT } from "api/v1/users/consts";
 import userModel from "api/v1/users/model";
 import type { IncomingHttpHeaders } from "http";

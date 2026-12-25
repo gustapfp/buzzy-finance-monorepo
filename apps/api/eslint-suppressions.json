@@ -1,0 +1,27 @@
+{
+  "app/api/utils/auth.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "app/api/v1/session/model.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "app/api/v1/users/model.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "app/infra/auth/authorization.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  },
+  "app/infra/scripts/waitForPostgres.ts": {
+    "no-restricted-syntax": {
+      "count": 1
+    }
+  }
+}

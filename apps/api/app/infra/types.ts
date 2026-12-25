@@ -17,8 +17,8 @@ export interface DatabaseStatusResponse {
 
 export interface BaseMigrationsConfig {
   databaseUrl: string;
-  dir: string; // ./infra/migrations
-  direction: string; // up -> SQL rollbacks are not used in this application
+  dir: string;
+  direction: string;
   verbose: boolean;
   dryRun: boolean;
   migrationsTable: string;
