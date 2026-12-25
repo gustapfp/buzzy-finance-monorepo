@@ -3,6 +3,7 @@ import { BaseError } from "infra/errors/BaseError";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { ValidationError } from "infra/errors/ValidationError";
 import { libraryStatusCode } from "api/utils/auth";
+import { EMPTY_LOCAL_PART_USERNAME, USERNAME_MAX_LENGTH } from "./consts";
 
 const thisUsernameAlreadyExits = async (username: string) => {
   const statement = `
@@ -17,9 +18,6 @@ const thisUsernameAlreadyExits = async (username: string) => {
   }
   return false;
 };
-
-const USERNAME_MAX_LENGTH = 30;
-const EMPTY_LOCAL_PART_USERNAME = "user";
 
 const usernameBaseFromEmail = (email: string): string => {
   const localPart = email.split("@")[0] ?? "";

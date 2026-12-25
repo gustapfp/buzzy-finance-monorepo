@@ -1,3 +1,6 @@
+export const USERNAME_MAX_LENGTH = 30;
+export const EMPTY_LOCAL_PART_USERNAME = "user";
+
 export const GET_USER_BY_USERNAME_STATEMENT = `
 SELECT *
 FROM users
