@@ -40,7 +40,7 @@ import {
   COMPLETE_INVITATION_STATEMENT,
   INSERT_CREDENTIAL_ACCOUNT_STATEMENT,
 } from "./consts";
-import { PERMISSIONS, Permission, isValidPermission } from "infra/auth/authorization";
+import { PERMISSIONS, Permission, SIGNED_IN_PERMISSIONS, isValidPermission } from "infra/auth/authorization";
 import { ConflictError } from "infra/errors/ConflictError";
 import { PermissionError } from "infra/errors/PermissionError";
 import { ForbiddenError } from "infra/errors/ForbiddenError";
@@ -258,6 +258,18 @@ const findOneById = async (id: string): Promise<User> => {
   }
 };
 
+// What a person reads when a route refuses them. A permission that a route asks for needs its sentence here.
+const REFUSAL_SENTENCES = {
+  [PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION]: "Sua conta não tem permissão para conectar bancos",
+};
+
+const requirePermission = async (userId: string, permission: keyof typeof REFUSAL_SENTENCES): Promise<void> => {
+  const user = await findSessionUser(userId);
+  if (!user.permission.includes(permission)) {
+    throw new ForbiddenError(null, REFUSAL_SENTENCES[permission], "Peça acesso a quem convidou você");
+  }
+};
+
 const addUserPermission = async (username: string, permission: Permission): Promise<User | null> => {
   try {
     if (!isValidPermission(permission)) {
@@ -309,8 +321,6 @@ const setUserPermissions = async (username: string, permissions: Permission[]): 
     throw err;
   }
 };
-
-const SIGNED_IN_PERMISSIONS: Permission[] = [PERMISSIONS.CREATE_OWN_SESSION];
 
 const takeOverUnactivatedUser = async (userId: string) => {
   const client = await DB_POOL.connect();
@@ -409,6 +419,7 @@ export const userModel = {
   findOneByUsername,
   findOneByEmail,
   findOneById,
+  requirePermission,
   addUserPermission,
   removeUserPermission,
   setUserPermissions,

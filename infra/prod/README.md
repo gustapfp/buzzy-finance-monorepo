@@ -51,6 +51,8 @@ sudo -u deploy nano /opt/buzzy-finance/.env
 
 Fill in every value. `openssl rand -hex 24` makes a good database password, `openssl rand -base64 32` a good auth secret. Save `BACKUP_PASSPHRASE` in your password manager as well: without it the backups cannot be decrypted, and it must not exist only on the server you are backing up.
 
+`PLUGGY_ENCRYPTION_KEY` encrypts the Pluggy client secret of each person. Generate it with `openssl rand -base64 32`, write it without quotes, and save it in your password manager too: a backup restored without the same key holds secrets nobody can read, and each person has to save theirs again. Do not replace it by a new one, for the same reason. `deploy.sh` checks it before it changes anything, so a release that finds it missing or malformed stops there and the running stack stays up; add the key to `.env` and the next check, within 2 minutes, finishes the release.
+
 Production has no password sign-up: an invited person signs in with Google (see "Invite a person"). The `SMTP_*` and `EMAIL_SENDER` values are still read by the API, which sends an activation link only to an account that has a password.
 
 ### 5. GitHub

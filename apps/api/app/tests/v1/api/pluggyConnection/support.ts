@@ -1,0 +1,150 @@
+import type { Client } from "pg";
+import { randomUUID } from "node:crypto";
+import { createClient } from "infra/database/database";
+import { waitForServices } from "infra/scripts/waitForServices";
+import { newKey, newSecret } from "../pluggy/probeClient";
+import { applyMigrations, callApi, cleanDatabase, setPluggyFake, signInPerson } from "../utils";
+import type { PluggyFakeAnswer, PluggyFakeState, SignedInPerson } from "../utils";
+
+export const BOTH_PERMISSIONS = ["create:session:own", "create:pluggy_connection:own"];
+export const UNREACHABLE = {
+  name: "pluggy_unreachable",
+  message: "Não conseguimos falar com o Pluggy agora. Tente de novo em instantes",
+  status_code: 503,
+};
+export const CREDENTIALS_REFUSED = {
+  name: "pluggy_credentials_refused",
+  message: "Confira o client id e o client secret",
+  status_code: 422,
+};
+
+export const refusal = (status: number, codeDescription: string) => ({
+  status,
+  body: { code: status, codeDescription, message: "Refused" },
+});
+export const SECRET_REFUSED = refusal(401, "CLIENT_KEYS_UNAUTHORIZED");
+export const SECRET_EXPIRED = refusal(401, "CLIENT_SECRET_EXPIRED");
+export const DOWN = { status: 500, body: {} };
+
+export type Credentials = { clientId: string; clientSecret: string; apiKey: string };
+
+export const newCredentials = (): Credentials => ({
+  clientId: randomUUID(),
+  clientSecret: newSecret(),
+  apiKey: newKey(),
+});
+
+export type Json = Record<string, unknown>;
+export const jsonOf = async (response: Response) => ({
+  status: response.status,
+  body: (await response.json()) as Json,
+});
+
+// The database, three people whose sessions last for the whole file, and what the Pluggy fake answers them.
+export class World {
+  client!: Client;
+  ana!: SignedInPerson;
+  bob!: SignedInPerson;
+  // Signed in without the permission to connect.
+  carla!: SignedInPerson;
+  private clients: PluggyFakeState["clients"] = {};
+
+  async open() {
+    await waitForServices();
+    this.client = createClient();
+    await this.client.connect();
+    await cleanDatabase(this.client);
+    await applyMigrations();
+    this.ana = await signInPerson(this.client, "ana");
+    this.bob = await signInPerson(this.client, "bob");
+    this.carla = await signInPerson(this.client, "carla");
+  }
+
+  async reset() {
+    await this.client.query("DELETE FROM pluggy_connections");
+    await this.client.query("DELETE FROM users WHERE id <> ALL($1)", [[this.ana.id, this.bob.id, this.carla.id]]);
+    await this.setPermissions(this.ana, BOTH_PERMISSIONS);
+    await this.setPermissions(this.carla, ["create:session:own"]);
+    this.clients = {};
+    this.publish();
+  }
+
+  async close() {
+    await this.client.end();
+  }
+
+  async setPermissions(person: SignedInPerson, permissions: string[]) {
+    await this.client.query("UPDATE users SET permission = $2 WHERE id = $1", [person.id, permissions]);
+  }
+
+  // Also empties the list of requests the fake received.
+  publish() {
+    setPluggyFake({ clients: this.clients });
+  }
+
+  pluggyAccepts(credentials: Credentials) {
+    this.pluggyAnswersAuth(credentials, { status: 200, body: { apiKey: credentials.apiKey } });
+  }
+
+  pluggyAnswersAuth({ clientId, clientSecret }: Credentials, auth: PluggyFakeAnswer) {
+    this.clients[clientId] = { items: {}, ...this.clients[clientId], secret: clientSecret, auth };
+    this.publish();
+  }
+
+  pluggyHasItem({ clientId }: Credentials, itemId: string, answer: string | PluggyFakeAnswer) {
+    const client = this.clients[clientId];
+    if (!client) {
+      throw new Error("Pluggy does not know this client yet");
+    }
+    client.items[itemId] = typeof answer === "string" ? { status: 200, body: { status: answer } } : answer;
+    this.publish();
+  }
+
+  async connect(person: SignedInPerson): Promise<Credentials> {
+    const credentials = newCredentials();
+    this.pluggyAccepts(credentials);
+    const response = await save(person, credentials);
+    expect(response.status).toBe(200);
+    this.publish();
+    return credentials;
+  }
+
+  async connectionRow(person: SignedInPerson) {
+    const { rows } = await this.client.query("SELECT * FROM pluggy_connections WHERE user_id = $1", [person.id]);
+    return rows[0];
+  }
+
+  async updateConnection(person: SignedInPerson, column: string, value: unknown) {
+    await this.client.query(`UPDATE pluggy_connections SET ${column} = $2 WHERE user_id = $1`, [person.id, value]);
+  }
+
+  async count(table: string): Promise<number> {
+    const { rows } = await this.client.query(`SELECT count(*)::int AS total FROM ${table}`);
+    return rows[0].total;
+  }
+}
+
+export const save = async ({ cookie }: SignedInPerson, { clientId, clientSecret }: Credentials) =>
+  await callApi("PUT", "/pluggy-connection", {
+    cookie,
+    body: { client_id: clientId, client_secret: clientSecret },
+  });
+
+export const connectionOf = async ({ cookie }: SignedInPerson) =>
+  await jsonOf(await callApi("GET", "/pluggy-connection", { cookie }));
+
+const WINDOW = 8;
+
+const randomPartOf = (secret: string) => secret.slice(secret.lastIndexOf("_") + 1);
+
+// The JSON parser's error quotes only a piece of the body, so a search for the whole secret would miss it.
+export const expectNoPieceOf = (secret: string, text: string) => {
+  const random = randomPartOf(secret);
+  expect(random.length).toBeGreaterThan(WINDOW);
+  const pieces = Array.from({ length: random.length - WINDOW + 1 }, (_, start) => random.slice(start, start + WINDOW));
+  expect(pieces.filter((piece) => text.includes(piece))).toEqual([]);
+};
+
+export const brokenAfterTheSecret = ({ clientId, clientSecret }: Credentials) =>
+  `{"client_id":"${clientId}","client_secret":"${clientSecret}`;
+export const onlyTheRandomPart = ({ clientSecret }: Credentials) => randomPartOf(clientSecret);

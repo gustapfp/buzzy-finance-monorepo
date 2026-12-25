@@ -80,7 +80,7 @@ describe("PATCH /api/v1/user", () => {
     expect(body).toEqual({
       username: "GustavoPereira",
       email: "gustavo.pereira@test.com",
-      permission: ["create:session:own"],
+      permission: ["create:session:own", "create:pluggy_connection:own"],
       username_confirmed_at: expect.stringMatching(ISO_TIMESTAMP),
       updated_at: expect.stringMatching(ISO_TIMESTAMP),
     });

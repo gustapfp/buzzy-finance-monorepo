@@ -7,6 +7,11 @@ import cookieParser from "cookie-parser";
 import { googleCallbackController } from "./v1/session/controller";
 import { GOOGLE_CALLBACK_PATH } from "./v1/session/consts";
 import { refuseUnlessDirect } from "./v1/invitations/controller";
+import { refuseUnreadableRequest } from "./v1/utils";
+import { encryptionKey } from "infra/custody/secretCustody";
+
+// Without a key that works, no secret can be saved or read: the process ends here, before it listens.
+encryptionKey();
 
 const app: Express = express();
 
@@ -32,6 +37,8 @@ app.get(GOOGLE_CALLBACK_PATH, googleCallbackController);
 app.use((_req: Request, res: Response) => {
   res.status(404).json({ message: "Not found" });
 });
+
+app.use(refuseUnreadableRequest);
 
 app.listen(PORT, () => {
   logger.info(`Server running on port ${PORT}`);

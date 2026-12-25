@@ -48,7 +48,7 @@ describe("GET /v1/user/:username", () => {
       expect(userGetResponseBody).toEqual({
         username: user1.username,
         email: user1.email,
-        permission: [PERMISSIONS.CREATE_OWN_SESSION],
+        permission: [PERMISSIONS.CREATE_OWN_SESSION, PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION],
         created_at: expect.stringMatching(ISO_TIMESTAMP),
         updated_at: expect.stringMatching(ISO_TIMESTAMP),
       });
@@ -79,7 +79,7 @@ describe("GET /v1/user/:username", () => {
       expect(userGetResponseBody).toEqual({
         username: user1.username,
         email: user1.email,
-        permission: [PERMISSIONS.CREATE_OWN_SESSION],
+        permission: [PERMISSIONS.CREATE_OWN_SESSION, PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION],
         created_at: expect.any(String),
         updated_at: expect.any(String),
       });

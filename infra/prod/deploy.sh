@@ -6,6 +6,18 @@ cd "$(dirname "$0")"
 : "${API_IMAGE:?}" "${WEB_IMAGE:?}"
 [ -f .env ] || { echo "Missing $(pwd)/.env (copy .env.example)"; exit 1; }
 
+# The API refuses to start with a bad key, so this stops before anything replaces the running stack.
+# 32 bytes in base64 are 43 characters and one "=", and the last of the 43 is one of these 16.
+key="$(sed -n 's/^PLUGGY_ENCRYPTION_KEY=//p' .env | tail -n 1)"
+if ! printf '%s\n' "$key" | grep -Eqx '[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]='; then
+  echo "PLUGGY_ENCRYPTION_KEY in $(pwd)/.env must be the base64 of 32 bytes, without quotes: openssl rand -base64 32"
+  exit 1
+fi
+if [ "$key" = "YnV6enktbG9jYWwtb25seS1ub3QtcHJvZHVjdGlvbiE=" ]; then
+  echo "PLUGGY_ENCRYPTION_KEY in $(pwd)/.env is the public development key: openssl rand -base64 32"
+  exit 1
+fi
+
 grep -v '^API_IMAGE=\|^WEB_IMAGE=' .env > .env.next || true
 printf 'API_IMAGE=%s\nWEB_IMAGE=%s\n' "$API_IMAGE" "$WEB_IMAGE" >> .env.next
 mv .env.next .env

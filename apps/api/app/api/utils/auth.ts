@@ -1,6 +1,6 @@
 import { DB, DB_POOL } from "infra/database/database";
 import { mailManager } from "infra/email/mailManager";
-import { PERMISSIONS } from "infra/auth/authorization";
+import { SIGNED_IN_PERMISSIONS } from "infra/auth/authorization";
 import { SET_USER_PERMISSIONS_STATEMENT } from "api/v1/users/consts";
 import userModel from "api/v1/users/model";
 import type { IncomingHttpHeaders } from "http";
@@ -75,7 +75,7 @@ const createAuth = async () => {
         });
       },
       afterEmailVerification: async (user) => {
-        await DB.query(SET_USER_PERMISSIONS_STATEMENT, [user.name, [PERMISSIONS.CREATE_OWN_SESSION]]);
+        await DB.query(SET_USER_PERMISSIONS_STATEMENT, [user.name, SIGNED_IN_PERMISSIONS]);
       },
     },
     user: {

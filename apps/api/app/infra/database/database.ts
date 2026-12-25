@@ -1,9 +1,10 @@
 import { Client, Pool } from "pg";
-import type { QueryResult, QueryResultRow } from "pg";
+import type { PoolClient, QueryResult, QueryResultRow } from "pg";
 import type { DatabaseStatusResponse } from "../types";
 import { DATABASE_CONFIG } from "../consts";
 import { logger } from "../../api/utils/logger";
 import { ServiceUnavailableError } from "infra/errors/ServiceUnavailable";
+import { BaseError } from "infra/errors/BaseError";
 import { BaseErrorResponse } from "infra/errors/types";
 
 export const createClient = (): Client => {
@@ -74,6 +75,25 @@ const query = async (statement: string, values: any[]): Promise<QueryResult<any>
   }
 };
 
+const transaction = async <T>(work: (client: PoolClient) => Promise<T>): Promise<T> => {
+  const client = await DB_POOL.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    await client.query("ROLLBACK");
+    if (!(err instanceof BaseError)) {
+      logger.error(err, "Unable to finish the transaction");
+    }
+    throw err;
+  } finally {
+    client.release();
+  }
+};
+
 export const DB = {
   query,
+  transaction,
 };

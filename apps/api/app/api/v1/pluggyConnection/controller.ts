@@ -1,0 +1,30 @@
+import type { Request } from "express";
+import { PERMISSIONS } from "infra/auth/authorization";
+import sessionModel from "../session/model";
+import userModel from "../users/model";
+import { handleUnexpectedError } from "../utils";
+import pluggyConnectionModel from "./model";
+import type { PluggyConnectionResponse, PluggyConnectionSaveRequest } from "./types";
+
+export const getPluggyConnectionController = async (request: Request, response: PluggyConnectionResponse) => {
+  try {
+    const { user } = await sessionModel.validateUserSession(request);
+    return response.status(200).json(await pluggyConnectionModel.getConnection(user.id));
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const savePluggyConnectionController = async (
+  request: PluggyConnectionSaveRequest,
+  response: PluggyConnectionResponse,
+) => {
+  try {
+    const { user } = await sessionModel.validateUserSession(request);
+    await userModel.requirePermission(user.id, PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION);
+    await pluggyConnectionModel.saveCredentials(user.id, request.body);
+    return response.status(200).json(await pluggyConnectionModel.getConnection(user.id));
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};

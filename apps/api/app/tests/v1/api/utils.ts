@@ -378,3 +378,25 @@ export const pluggyFakeRequests = (): PluggyFakeRequest[] => {
   // An event of a request that an earlier state answered has no method: that request was already emptied.
   return [...requests.values()].filter((request): request is PluggyFakeRequest => request.method !== undefined);
 };
+
+export type SignedInPerson = { id: string; username: string; cookie: string };
+
+export const signInPerson = async (client: Client, username: string): Promise<SignedInPerson> => {
+  const credentials = { email: `${username}@test.com`, password: `Pass!${randomId()}` };
+  await registerAndActivate({ username, ...credentials });
+  const cookie = extractSessionCookie(await loginUser(credentials));
+  const { rows } = await client.query("SELECT id FROM users WHERE username = $1", [username]);
+  return { id: rows[0].id, username, cookie };
+};
+
+export const callApi = async (
+  method: string,
+  path: string,
+  { cookie, body, origin = process.env.BASE_URL }: { cookie?: string; body?: unknown; origin?: string } = {},
+) =>
+  await fetch(`${origin}/api/v1${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+    // A string goes as it is, so that a test can send a body that is not JSON.
+    ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });

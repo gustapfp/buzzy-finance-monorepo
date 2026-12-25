@@ -75,7 +75,10 @@ describe("User activation", () => {
       expect(response.status).toBe(200);
       expect(body).toEqual({ message: "User activated successfully" });
       expect(response.headers.get("set-cookie")).toBeNull();
-      expect(await permissionFor(seedUser.username)).toEqual([PERMISSIONS.CREATE_OWN_SESSION]);
+      expect(await permissionFor(seedUser.username)).toEqual([
+        PERMISSIONS.CREATE_OWN_SESSION,
+        PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION,
+      ]);
     });
 
     it("C6 activation token for an activated account returns 200 and leaves permission", async () => {
@@ -156,7 +159,10 @@ describe("User activation", () => {
       expect(activated.status).toBe(200);
       expect(await activated.json()).toEqual({ message: "User activated successfully" });
       expect(activated.headers.get("set-cookie")).toBeNull();
-      expect(await permissionFor(seedUser.username)).toEqual([PERMISSIONS.CREATE_OWN_SESSION]);
+      expect(await permissionFor(seedUser.username)).toEqual([
+        PERMISSIONS.CREATE_OWN_SESSION,
+        PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION,
+      ]);
     });
 
     it("C8 resend with another account session still sends for an unactivated email", async () => {
