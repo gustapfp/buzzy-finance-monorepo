@@ -8,7 +8,7 @@
     "dev": "pnpm --parallel --filter \"./apps/*\" dev",
     "build": "pnpm -r build",
     "test": "pnpm -r --workspace-concurrency=1 test",
-    "test:e2e": "playwright test && sh scripts/e2e-gate.sh record",
+    "test:e2e": "node scripts/with-test-services.mjs playwright test && sh scripts/e2e-gate.sh record",
     "lint": "pnpm -r lint:eslint:check && pnpm -r lint:prettier:check && pnpm lint:prettier:check",
     "lint:prettier": "prettier --write .",
     "lint:prettier:check": "prettier --check .",

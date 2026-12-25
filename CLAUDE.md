@@ -40,7 +40,7 @@ Inside an app folder:
 | Docker services           | `pnpm compose:up` / `compose:stop` / `compose:down` |                                                 |
 
 pnpm only (`packageManager` pins the version). Never use npm, yarn or bun, and never hand-edit `pnpm-lock.yaml`.
-Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
+Node is the version in `.nvmrc` (22), managed with nvm; CI and both Dockerfiles use the same. Run `nvm install` once per machine and `nvm use` in each new terminal. An agent's shell may start on another version: check `node -v`, and when it is not 22, start each command with `. ~/.nvm/nvm.sh && nvm use &&`. If 22 is not installed, say so instead of testing on another version.
 
 ## How the pieces talk
 
@@ -50,9 +50,11 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 
 ## Tests
 
-- **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` boots Docker, starts its own API on `:8081` (with fakes of Google's token endpoint and of Pluggy), and runs Jest with `--runInBand`. It needs Docker running; if you cannot run it, say so. The suite drops the `public` schema, so a test run clears the dev database.
+`pnpm test`, `pnpm watch` and `pnpm test:e2e` each start their own Postgres, MailCatcher and servers on free ports and remove them at the end, pass or fail (`scripts/with-test-services.mjs`). They never touch the dev database or a running `pnpm dev`, and runs in different worktrees do not meet. To run part of the API suite, from `apps/api`: `node ../../scripts/with-test-services.mjs concurrently -k --success command-1 "tsx --import ./app/tests/fakes/googleTokenEndpoint.mjs --import ./app/tests/fakes/pluggyApi.mjs --env-file=.env.development app/api/server.ts" "jest --runInBand api/users/"`.
+
+- **API** (`apps/api`): integration tests that send real HTTP requests to a real server and Postgres. `pnpm test` runs `jest --runInBand` against its own API, with fakes of Google's token endpoint and of Pluggy. It needs Docker running; if you cannot run it, say so.
 - **Web** (`apps/web`): Jest + Testing Library against faked API responses. `tests/` mirrors the app's folders: the test of `app/login/page.tsx` lives in `tests/app/login/`, the test of `components/shared/SessionGate/routes.ts` in `tests/components/shared/SessionGate/`. Shared helpers live in `tests/support/` and are imported as `@/tests/support/...`.
-- **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. CI does not run them: `pnpm test:e2e` runs once, locally, before a pull request is opened (see Git). It reuses a running `pnpm dev` and uses the dev Postgres.
+- **E2E** (`e2e`): flows that cross the browser, web and API belong here, not in Jest. CI does not run them: `pnpm test:e2e` runs once, locally, before a pull request is opened (see Git). It drives a production build of the web app and an API with the fake of Google's token endpoint. No test reaches the real Google.
 
 ## API
 
@@ -65,6 +67,7 @@ Node is the version in `.nvmrc` (22); CI and both Dockerfiles use the same.
 - Production runs the build from `apps/api/Dockerfile`, not `tsx`. The compiled migrations sit next to `.d.ts` and `.map` files, which `MIGRATIONS_CONFIG.ignorePattern` skips; keep that pattern if you touch the migrations config.
 - `POST /api/v1/migrations` has no auth. In production Caddy answers 404 for it and only `infra/prod/deploy.sh` calls it, from inside the container. Do not expose it some other way.
 - `POST /api/v1/invitations` has no session either, and it is the only way a `users` row is meant to be created. It refuses, in its own code, anything that came through a proxy: it answers 404 unless the TCP peer is loopback and the request has no `Forwarded`, `Via` or `X-Forwarded-*` header (Caddy's 404 is a second layer). Only `infra/prod/invite.sh` calls it in production, from inside the container. A test or E2E flow that needs a user invites it first on the API's own port (`inviteUser` in `apps/api/app/tests/v1/api/utils.ts`, `http://localhost:8080` in E2E), never through the web origin.
+- Every request that did not come straight from the API's own machine (`isDirectRequest`) counts towards 120 per minute per client address, in memory, over all routes (`apps/api/app/api/requestLimit/`); over it the API answers 429 with `Retry-After`. The address is the last one in `X-Forwarded-For`, which Caddy overwrites: adding `trusted_proxies` or another proxy in front means revisiting `clientAddress`. A test that sends a forwarding header is counted, so give it its own `X-Forwarded-For` address.
 
 ## Web
 
@@ -81,6 +84,7 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 | ----------------------- | ------------------------------------------------------------ |
 | `api/api-layering.md`   | `apps/api/app/api/**/*.ts`                                   |
 | `api/sql-and-errors.md` | API `consts.ts` / `model.ts`, `apps/api/app/infra/errors/**` |
+| `api/infra-modules.md`  | `apps/api/app/infra/**/*.ts`                                 |
 | `api/migrations.md`     | `apps/api/app/infra/migrations/**/*.ts`                      |
 | `api/tests.md`          | `apps/api/app/tests/**/*.ts`                                 |
 | `api/typescript.md`     | `apps/api/**/*.ts`                                           |
@@ -90,11 +94,11 @@ Conventions that only matter for certain files live in `.claude/rules/` and load
 ## Environment
 
 - Each app has a committed `.env.development` with local-only values (in the API: Docker Postgres, MailCatcher, a dev-only auth secret), so CI and a fresh clone run without any secret. Never put a real secret in any committed file.
-- `apps/api/.env.development.local` (gitignored, optional; template: `apps/api/.env.development.local.example`) holds real dev values that must not be committed, such as the Google OAuth client. Only the API's `pnpm dev` reads it, after `.env.development`, so its values win; `pnpm test` and `pnpm watch` never read it.
+- `apps/api/.env.development.local` (gitignored, optional; template: `apps/api/.env.development.local.example`) holds real dev values that must not be committed, such as the Google OAuth client. Only the API's `pnpm dev` reads it, after `.env.development`, so its values win; the test scripts never read it.
 - Exported shell values win over the env files.
 - Production values live only in `infra/prod/.env` on the VPS (template: `infra/prod/.env.example`); `infra/prod/compose.yaml` maps them into the containers.
 - API keys in use: `POSTGRES_HOST`, `POSTGRES_PORT`, `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_SSL` (set `false` when Postgres is on the same private network), `DATABASE_URL`, `NODE_ENV`, `BASE_URL`, `WEBAPP_URL`, `BETTER_AUTH_SECRET`, `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (the Google OAuth client; redirect URI `{BASE_URL}/api/auth/callback/google`), `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD`, `EMAIL_SENDER`, `LOG_LEVEL`. Tests also read `APP_SECRET`, `EMAIL_HTTP_HOST`, `EMAIL_HTTP_PORT`.
-- `PORT` is the port the API listens on, `8080` when unset. Only the API's `pnpm test` and `pnpm watch` set it: they run their own server on `8081`, with `BASE_URL` `http://localhost:8081`, so a running `pnpm dev` on `8080` never answers the suite. Production leaves it unset because Caddy proxies to `api:8080`.
+- `PORT` is the port the API listens on, `8080` when unset. Only the test scripts set it. Production leaves it unset because Caddy proxies to `api:8080`.
 - Web keys in use: `SERVICE_URL` (where Next rewrites `/api/*`).
 - Ask before adding a new env var. Then list it here, and in `infra/prod/.env.example` and `infra/prod/compose.yaml` when production reads it.
 - Never print, commit, or send secret values.
@@ -107,8 +111,14 @@ Every pull request that is not a draft and every push to `main` runs CI (`.githu
 
 - Conventional Commits (`feat:`, `fix:`, `chore:`, ...), enforced by commitlint on `commit-msg`.
 - The hooks live in `.husky/`. `pre-commit` runs every test suite and linter; do not use `--no-verify`.
-- Work on a branch, never directly on `main`. Commit or push only when asked. Branch names in use: `M2I29-google-login` (ticket id + slug) and `feat/landing-and-login`.
+- Work on a branch, never directly on `main`. Commit or push only when asked. A new branch or worktree starts from `origin/main` after `git fetch origin`, and its PR targets `main`. Use another base only when the work needs commits that are not on `main` yet, checked with `git log origin/main..<branch>`. Branch names in use: `M2I29-google-login` (ticket id + slug) and `feat/landing-and-login`.
 - **A pull request opens only after E2E passed.** Commit everything, run `pnpm test:e2e` from the root, and open the PR on that same commit. A passing run is recorded for the commit and its uncommitted changes (`scripts/e2e-gate.sh`); any later commit or edit needs a new run. The hook `.claude/hooks/require-e2e.sh` refuses `gh pr create` and the GitHub MCP tool until then. Say in the PR description that E2E passed.
+
+### Several sessions on one branch
+
+- One session, the orchestrator, commits and opens the pull request. With the owner's go-ahead to commit, it commits each piece of work once it has checked it, before the next session starts on the same worktree. The others leave their work uncommitted and say so.
+- Start each session with the worktree's absolute path as its `cwd`: by default it opens in the main checkout.
+- Edit files one call at a time, not many in one script, so a blocked edit stops only itself. When a session is blocked, the orchestrator puts the exact action to the owner as its closing question.
 
 ## Rules that apply everywhere
 

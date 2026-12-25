@@ -63,9 +63,10 @@ describe("environment files read by the API scripts", () => {
     expect(await readClientId("dev", { GOOGLE_CLIENT_ID: "from-shell" })).toBe("from-shell");
   });
 
-  test("test and watch ignore .env.development.local", async () => {
+  test("start:e2e, test and watch ignore .env.development.local", async () => {
     writeLocalFile();
 
+    expect(await readClientId("start:e2e")).toBe("placeholder-google-client-id");
     expect(await readClientId("test")).toBe("placeholder-google-client-id");
     expect(await readClientId("watch")).toBe("placeholder-google-client-id");
   });
