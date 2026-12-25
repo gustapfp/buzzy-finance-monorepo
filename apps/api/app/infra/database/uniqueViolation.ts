@@ -1,8 +1,5 @@
 import { ServiceUnavailableError } from "infra/errors/ServiceUnavailable";
-
-const UNIQUE_VIOLATION = "23505";
-
-export const USERNAME_UNIQUE_CONSTRAINT = "users_username_key";
+import { UNIQUE_VIOLATION } from "./consts";
 
 // The violated constraint's name ("" when Postgres gave none), or undefined for any other error.
 // `DB.query` wraps the driver's error as the cause of a ServiceUnavailableError; a pool client does not.

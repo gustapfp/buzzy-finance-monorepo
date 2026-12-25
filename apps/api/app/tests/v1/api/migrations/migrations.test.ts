@@ -1,8 +1,16 @@
 import { DB_POOL } from "infra/database/database";
-import { cleanDatabase } from "../utils";
+import { cleanDatabase, migrationNames } from "../utils";
 import { waitForServices } from "infra/scripts/waitForServices";
 
 const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
+
+const everyMigration = () =>
+  migrationNames().map((file) => ({
+    path: expect.stringContaining(`/migrations/${file}`),
+    name: file.replace(/\.ts$/, ""),
+    timestamp: Number(file.split("_")[0]),
+  }));
+
 beforeAll(async () => {
   await waitForServices();
 });
@@ -19,12 +27,13 @@ describe("/migrations Endpoint", () => {
       }
     });
 
-    it("Returns 200 and correct number of migrations", async () => {
+    it("Returns 200 and exactly the pending migrations", async () => {
       const response = await fetch(MIGRATIONS_URL);
       expect(response.status).toBe(200);
-      const data = (await response.json()) as any;
-      expect(Array.isArray(data)).toBe(true);
-      expect(data.length).toBeGreaterThanOrEqual(0);
+      const data = (await response.json()) as unknown[];
+      expect(migrationNames().length).toBeGreaterThan(0);
+      expect(data).toHaveLength(migrationNames().length);
+      expect(data).toEqual(everyMigration());
     });
   });
   describe("POST /api/v1/migrations", () => {
@@ -39,14 +48,21 @@ describe("/migrations Endpoint", () => {
       }
     });
 
-    it("Returns 201 and the right body", async () => {
+    it("Returns 201 with every migration applied and leaves none pending", async () => {
       const response = await fetch(MIGRATIONS_URL, {
         method: "POST",
       });
       expect(response.status).toBe(201);
-      const data = await response.json();
-      expect(data).toHaveProperty("message");
-      expect(data).toHaveProperty("applied_migrations");
+      const data = (await response.json()) as { applied_migrations: unknown[] };
+      expect(data.applied_migrations).toHaveLength(migrationNames().length);
+      expect(data).toEqual({
+        message: "All migrations applied successfully",
+        applied_migrations: everyMigration(),
+      });
+
+      const pending = await fetch(MIGRATIONS_URL);
+      expect(pending.status).toBe(200);
+      expect(await pending.json()).toEqual([]);
     });
   });
   describe("Error Responses", () => {

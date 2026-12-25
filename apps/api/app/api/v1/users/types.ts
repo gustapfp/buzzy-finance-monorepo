@@ -11,7 +11,7 @@ export interface User {
   created_at: Date;
   updated_at: Date;
 }
-// ------ SCHEMAS ------
+
 export type UserGetByUsernameQueryParam = {
   username: string;
 };
@@ -27,7 +27,6 @@ export interface UserGetByUsernameResponseBody {
 }
 export type UserGetByUsernameResponse = Response<UserGetByUsernameResponseBody>;
 
-// --- POST ---
 export interface UserCreateRequestBody {
   username?: unknown;
   email?: unknown;
@@ -41,8 +40,6 @@ interface UserCreateResponseBody {
   updated_at: string;
 }
 export type UserCreateResponse = Response<UserCreateResponseBody>;
-
-// --- PATCH ---
 
 export type UserUpdateParams = {
   username: string;
@@ -67,7 +64,6 @@ export interface UserUpdateResponseBody {
 }
 export type UserUpdateResponse = Response<UserUpdateResponseBody>;
 
-// --- GET current session user ---
 export interface UserGetCurrentResponseBody {
   session: {
     updated_at: string;
@@ -83,7 +79,6 @@ export interface UserGetCurrentResponseBody {
 }
 export type UserGetCurrentResponse = Response<UserGetCurrentResponseBody>;
 
-// --- PATCH current session user: confirm the username ---
 export type UserConfirmUsernameRequestBody = {
   username?: unknown;
 };

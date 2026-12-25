@@ -177,7 +177,6 @@ describe("PUT /v1/user/:username", () => {
       ]);
       const originalTimestamp = beforeUpdate.rows[0].updated_at;
 
-      // Small delay to ensure timestamp differs
       await new Promise((resolve) => setTimeout(resolve, 50));
 
       await updateUser(
@@ -530,12 +529,13 @@ describe("PUT /v1/user/:username", () => {
       }
     });
 
-    it("Returns an error when the user does not exist", async () => {
+    it("Without a session and a username that does not exist returns 401", async () => {
       const response = await updateUser("nonExistentUser", {
         current_username: "nonExistentUser",
         username: "newName",
       });
-      expect(response.status).not.toBe(200);
+      expect(response.status).toBe(401);
+      expect(await response.json()).toHaveProperty("name", "unauthorized");
     });
   });
 

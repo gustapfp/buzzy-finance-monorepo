@@ -34,7 +34,8 @@ These hold even if no reference file is read.
 1. **Every product decision is asked before the plan is presented**, with your recommendation,
    and so is what must never happen. An assumption saves no question. A third-party behaviour the
    plan relies on is verified - sandbox, test, doc, the vendor in writing - or is a `blocks`
-   question; it is never assumed silently. Answers are not the approval: the plan that holds them is
+   question; it is never assumed silently. Every documented value of an outside field the plan
+   branches on has a row in `## External values`, the ones a catch-all takes included. Answers are not the approval: the plan that holds them is
    presented again. The user's approval is written in plan.md as
    `**Approved**: <date> - user: "<their words>"` - never one the user did not give.
 2. **Rules run where the repo's tests reach.** What changes an outcome - including filtering,

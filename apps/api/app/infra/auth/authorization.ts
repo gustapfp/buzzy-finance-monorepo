@@ -6,10 +6,6 @@ type Modifier = "own" | "any";
 
 export type Permission = `${Action}:${Resource}:${Modifier}`;
 
-// ------ PERMISSIONS ------
-// Define every permission actually granted in the system here.
-// `satisfies Record<string, Permission>` keeps each value checked against
-// the ACTION:RESOURCE:MODIFIER shape while still inferring literal types.
 export const PERMISSIONS = {
   READ_OWN_USER: "read:users:own",
   READ_OWN_SESSION: "read:session:own",

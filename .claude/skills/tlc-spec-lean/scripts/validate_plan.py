@@ -45,6 +45,8 @@ What it checks:
   ERROR  - a Surface row whose Status cell names no status code
   ERROR  - a Surface table with no Who column, a blank Who, or a Who other than `anyone`
            whose Status names no code for the callers who may not (3xx, 401, 403, 404)
+  ERROR  - External values with no rows and no `None - <why>`, a row that cites no criterion of the
+           plan, or a `default` row without the user's words
   ERROR  - a check id written into Surface: the statuses are the outcome, ids belong nowhere
   ERROR  - a capture a criterion cites that does not exist, or a link where a file belongs
   ERROR  - Sources marks a source binding, but there is no Differences from the source section
@@ -101,6 +103,7 @@ REQUIRED_SECTIONS = [
     ("Surface",),
     ("Landing",),
     ("Criteria", "User Stories"),
+    ("External values",),
     ("Out of scope", "Out of Scope"),
     ("Assumptions", "Assumptions & Open Questions"),
     ("Must never",),
@@ -533,6 +536,39 @@ def active_decisions(plan_path):
     return ids
 
 
+def check_external_values(lines):
+    """A documented value the plan does not name lands in the catch-all with nobody having chosen it.
+    Each row names the criterion that settles it; a default carries the user's words. Whether every
+    documented value has a row is the planner's to hold: the reference is outside this file."""
+    bounds = section_bounds(lines, "External values")
+    if bounds is None:
+        return []
+    body = [lines[i].strip() for i in range(*bounds) if lines[i].strip()]
+    rows = [r for r in first_table(lines, bounds) if split_row(r)[0] and not PLACEHOLDER_RE.match(split_row(r)[0])]
+    if not rows:
+        if any(re.match(r"^\W*none\s+-\s+\S", x, re.IGNORECASE) for x in body):
+            return []
+        return ["External values has no rows and does not state `None - <why no outside value is branched on>`"]
+    crit = section_bounds(lines, ("Criteria", "User Stories"))
+    ids = {m.group(1).lower() for i in range(*crit) for m in [re.match(r"^\s*(\d+[a-z]?)\.\s", lines[i])] if m} if crit else set()
+    errors = []
+    for r in rows:
+        cells = split_row(r) + [""] * 4
+        name = f"{cells[0][:30]} {cells[1][:40]}".strip()
+        settled = cells[3]
+        if not cells[1] or not cells[2]:
+            errors.append(f"External values '{name}': the value or what it becomes is blank")
+        cited = re.findall(r"\bcriterion\s+(\d+[a-z]?)\b", settled, re.IGNORECASE)
+        if not cited:
+            errors.append(f"External values '{name}': names no criterion - write `criterion <n>`")
+        elif not all(c.lower() in ids for c in cited):
+            errors.append(f"External values '{name}': cites criterion {', '.join(cited)}, which Criteria does not hold")
+        if re.match(r"^\W*default\b", settled, re.IGNORECASE) and not re.search(r'user:\s*"[^"<]+"', settled):
+            errors.append(f"External values '{name}': falls to the default and the user never chose it - ask it by "
+                          "name, then write `default - criterion <n> - user: \"<their words>\"`")
+    return errors
+
+
 def check_differences(lines, plan_path):
     """With a binding source, every departure from it is listed, and the user approved each one in
     a decision `.specs/STATE.md` holds, so what was asked outlives the conversation."""
@@ -792,6 +828,8 @@ def check_file(path):
     errors += check_must_never(lines)
     e, external_rows = check_external(lines)
     errors += e
+
+    errors += check_external_values(lines)
 
     # --- what is being built ---
 

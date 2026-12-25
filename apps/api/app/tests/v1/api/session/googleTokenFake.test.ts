@@ -8,14 +8,14 @@ const FAKES = "app/tests/fakes";
 const read = (file: string) => readFileSync(file, "utf8");
 
 describe("test-only Google token fake", () => {
-  test("only the test and watch scripts load it", () => {
+  test("only the start:e2e, test and watch scripts load it", () => {
     const { scripts } = JSON.parse(read(path.join(API_ROOT, "package.json"))) as { scripts: Record<string, string> };
     const loading = Object.entries(scripts)
       .filter(([, command]) => command.includes(FAKES))
       .map(([name]) => name)
       .sort();
 
-    expect(loading).toEqual(["test", "watch"]);
+    expect(loading).toEqual(["start:e2e", "test", "watch"]);
   });
 
   test("the production image and stack never name it", () => {

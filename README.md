@@ -13,9 +13,10 @@ Personal finance web app: a Next.js front end and an Express + Postgres API, in 
 
 ## Run it locally
 
-Requirements: Node 22 (`.nvmrc`), pnpm 10 (`corepack enable`), Docker.
+Requirements: Node 22 through [nvm](https://github.com/nvm-sh/nvm) (`.nvmrc`), pnpm 10 (`corepack enable`), Docker.
 
 ```bash
+nvm install # reads .nvmrc; later terminals only need `nvm use`
 pnpm install
 pnpm dev
 ```
@@ -29,7 +30,7 @@ The web app is on http://localhost:3000 and the API on http://localhost:8080. `p
 | Build                  | `pnpm build`    |
 | Lint and format checks | `pnpm lint`     |
 
-The API test suite resets the development database.
+The test commands start their own services in Docker and remove them at the end; the development database is never touched.
 
 ## Deploy
 

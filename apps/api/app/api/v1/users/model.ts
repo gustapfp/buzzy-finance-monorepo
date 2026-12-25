@@ -1,7 +1,8 @@
 import { DB, DB_POOL } from "infra/database/database";
 import { assertUsernameIsFree, passwordLengthIsValid, usernameIsValid } from "./helpers";
 import { routeNotFound } from "../utils";
-import { USERNAME_UNIQUE_CONSTRAINT, uniqueViolationOf } from "infra/database/uniqueViolation";
+import { USERNAME_UNIQUE_CONSTRAINT } from "infra/database/consts";
+import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { logger } from "api/utils/logger";
 import { activationLink, libraryStatusCode } from "api/utils/auth";
 import { NotFoundError } from "infra/errors/NotFoundError";
