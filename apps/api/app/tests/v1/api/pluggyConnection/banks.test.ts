@@ -1,13 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
-import { API_ROOT } from "../pluggy/probeClient";
+import { API_ROOT, accountsPage, newAccount } from "../pluggy/probeClient";
 import { callApi, pluggyFakeRequests } from "../utils";
 import {
   CREDENTIALS_REFUSED,
   DOWN,
   SECRET_EXPIRED,
   SECRET_REFUSED,
+  UNREACHABLE,
   World,
   add,
   connectionOf,
@@ -126,6 +127,41 @@ describe("POST /api/v1/pluggy-connection/items", () => {
       expect(answer.body.message).toContain("item_id");
     }
     expect(pluggyFakeRequests()).toEqual([]);
+  });
+
+  test("C42 an add Pluggy does not answer in full is a 503 and saves nothing", async () => {
+    const itemId = randomUUID();
+    const page = accountsPage([newAccount("CHECKING_ACCOUNT")], { totalPages: 2 });
+    const healthy = itemAnswer("UPDATED");
+    const cases = [
+      () => world.pluggyHasItem(credentials, itemId, DOWN),
+      () => world.pluggyHasItem(credentials, itemId, healthy, DOWN),
+      () => world.pluggyHasItem(credentials, itemId, healthy, [page, DOWN]),
+      () => world.pluggyAnswersAuth(credentials, DOWN),
+    ];
+    for (const prepare of cases) {
+      prepare();
+
+      expect(await jsonOf(await add(world.ana, itemId))).toMatchObject({ status: 503, body: UNREACHABLE });
+      expect(await world.count("pluggy_items")).toBe(0);
+      expect(await world.count("pluggy_item_accounts")).toBe(0);
+    }
+  });
+
+  test("C128 an item whose accounts Pluggy does not know is a 422 that saves nothing", async () => {
+    await world.addBank(world.ana, credentials);
+    const before = await world.bankRows(world.ana);
+    const itemId = randomUUID();
+    world.pluggyHasItem(credentials, itemId, itemAnswer("UPDATED"), refusal(404, "ITEM_NOT_FOUND"));
+
+    expect(await jsonOf(await add(world.ana, itemId))).toMatchObject({
+      status: 422,
+      body: {
+        name: "pluggy_item_unknown",
+        message: `Não encontramos o item ${itemId} no seu MeuPluggy. Confira o id no Passport`,
+      },
+    });
+    expect(await world.bankRows(world.ana)).toEqual(before);
   });
 
   test("C43 an add without credentials is a 409", async () => {

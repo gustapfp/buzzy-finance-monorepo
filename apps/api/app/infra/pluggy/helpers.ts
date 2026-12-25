@@ -1,6 +1,7 @@
 import { logger } from "api/utils/logger";
 import { asRecord, parseJsonRecord } from "infra/utils";
 import {
+  ACCOUNT_KINDS,
   ANSWER_LIMIT_MS,
   DATE_TIME,
   LONGEST_WAIT_SECONDS,
@@ -11,7 +12,16 @@ import {
   UNKNOWN_STATUS,
 } from "./consts";
 import { PluggySession } from "./session";
-import type { AuthenticateResult, CallReport, ItemReason, PluggyAnswer, PluggyRequest, ReadItemResult } from "./types";
+import type {
+  AuthenticateResult,
+  CallReport,
+  ItemReason,
+  PluggyAccount,
+  PluggyAnswer,
+  PluggyRequest,
+  ReadAccountsResult,
+  ReadItemResult,
+} from "./types";
 
 const secondsToWait = (response: Response): number | null => {
   const header = response.headers.get("retry-after") ?? "";
@@ -139,17 +149,41 @@ const itemResult = (item: Record<string, unknown>): ReadItemResult => {
   return status === "UPDATED" ? { outcome: "healthy", consentExpiresAt } : { outcome: "no_answer" };
 };
 
-export const readItemResult = ({ status, complete, body }: PluggyAnswer): ReadItemResult => {
-  // A refusal whose body did not arrive may be about the key, so it never blames the person.
+// A refusal whose body did not arrive may be about the key, so it never blames the person.
+const isItemUnknown = ({ status, complete, body }: PluggyAnswer): boolean => {
   if (!complete || status === undefined) {
-    return { outcome: "no_answer" };
-  }
-  if (status === 200) {
-    return itemResult(body);
+    return false;
   }
   const aboutTheKey = status === 401 || status === 429 || body.codeDescription === "CLIENT_IP_NOT_ALLOWED";
-  if (status >= 400 && status < 500 && !aboutTheKey) {
-    return { outcome: "person_must_act", reason: "item_unknown", consentExpiresAt: null };
+  return status >= 400 && status < 500 && !aboutTheKey;
+};
+
+export const readItemResult = (answer: PluggyAnswer): ReadItemResult => {
+  if (answer.complete && answer.status === 200) {
+    return itemResult(answer.body);
   }
-  return { outcome: "no_answer" };
+  return isItemUnknown(answer)
+    ? { outcome: "person_must_act", reason: "item_unknown", consentExpiresAt: null }
+    : { outcome: "no_answer" };
+};
+
+const textOrNull = (value: unknown): string | null => (typeof value === "string" && value !== "" ? value : null);
+
+const toAccount = (value: unknown): PluggyAccount => {
+  const { id, subtype, number, name } = asRecord(value);
+  return {
+    id: textOrNull(id),
+    kind: ACCOUNT_KINDS.get(subtype) ?? "unknown",
+    number: textOrNull(number),
+    name: textOrNull(name),
+  };
+};
+
+// One page: `accounts` holds only what that page brought.
+export const readAccountsResult = (answer: PluggyAnswer): ReadAccountsResult => {
+  const { results, totalPages } = answer.body;
+  if (answer.complete && answer.status === 200 && Array.isArray(results) && Number.isInteger(totalPages)) {
+    return { outcome: "healthy", accounts: results.map(toAccount) };
+  }
+  return isItemUnknown(answer) ? { outcome: "person_must_act", reason: "item_unknown" } : { outcome: "no_answer" };
 };

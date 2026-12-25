@@ -60,3 +60,15 @@ export class PluggyItemUnknownError extends BaseError {
     });
   }
 }
+
+export class PluggyBankRepeatedError extends BaseError {
+  constructor() {
+    super({
+      cause: null,
+      name: "pluggy_bank_repeated",
+      message: "Esse banco já está conectado",
+      action: "Use o banco que já está na sua lista",
+      status_code: 409,
+    });
+  }
+}

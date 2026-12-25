@@ -6,11 +6,13 @@ import pino from "pino";
 import type { DestinationStream } from "pino";
 import { logger } from "api/utils/logger";
 import { pluggyGateway } from "infra/pluggy/pluggyGateway";
-import type { AuthenticateResult, PluggyCredentials, ReadItemResult } from "infra/pluggy/types";
+import type { AuthenticateResult, PluggyCredentials, ReadAccountsResult, ReadItemResult } from "infra/pluggy/types";
+
+type GatewayResult = AuthenticateResult | ReadItemResult | ReadAccountsResult;
 
 type Settled =
   | { state: "pending" }
-  | { state: "resolved"; result: AuthenticateResult | ReadItemResult }
+  | { state: "resolved"; result: GatewayResult }
   | { state: "rejected"; error: string };
 
 type FetchInput = Parameters<typeof fetch>[0];
@@ -59,7 +61,7 @@ const settle = async () => {
   }
 };
 
-const start = async (call: Promise<AuthenticateResult | ReadItemResult>) => {
+const start = async (call: Promise<GatewayResult>) => {
   const id = calls.push({ state: "pending" }) - 1;
   call.then(
     (result) => (calls[id] = { state: "resolved", result }),
@@ -90,6 +92,7 @@ const describeResponse = async (response: Response) => ({ status: response.statu
 const operations = {
   authenticate: (credentials: PluggyCredentials) => start(pluggyGateway.authenticate(credentials)),
   readItem: (session: number, itemId: string) => start(pluggyGateway.readItem(sessionOf(session), itemId)),
+  readAccounts: (session: number, itemId: string) => start(pluggyGateway.readAccounts(sessionOf(session), itemId)),
   peek: async (id: number) => {
     await settle();
     return calls[id];

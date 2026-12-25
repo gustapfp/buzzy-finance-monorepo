@@ -2,7 +2,7 @@ import type { Client } from "pg";
 import { randomUUID } from "node:crypto";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
-import { newKey, newSecret } from "../pluggy/probeClient";
+import { accountsPage, newKey, newSecret } from "../pluggy/probeClient";
 import { applyMigrations, callApi, cleanDatabase, setPluggyFake, signInPerson } from "../utils";
 import type { PluggyFakeAnswer, PluggyFakeState, SignedInPerson } from "../utils";
 
@@ -28,7 +28,7 @@ export const DOWN = { status: 500, body: {} };
 
 export const itemAnswer = (status: string, fields: Json = {}) => ({ status: 200, body: { status, ...fields } });
 
-type NewBank = { item?: PluggyFakeAnswer };
+type NewBank = { item?: PluggyFakeAnswer; accounts?: object[] };
 
 export type Credentials = { clientId: string; clientSecret: string; apiKey: string };
 
@@ -96,12 +96,18 @@ export class World {
     this.publish();
   }
 
-  pluggyHasItem({ clientId }: Credentials, itemId: string, answer: PluggyFakeAnswer) {
+  pluggyHasItem(
+    { clientId }: Credentials,
+    itemId: string,
+    answer: PluggyFakeAnswer,
+    accounts: PluggyFakeAnswer = accountsPage([]),
+  ) {
     const client = this.clients[clientId];
     if (!client) {
       throw new Error("Pluggy does not know this client yet");
     }
     client.items[itemId] = answer;
+    client.accounts = { ...client.accounts, [itemId]: accounts };
     this.publish();
   }
 
@@ -115,9 +121,13 @@ export class World {
   }
 
   // The requests of the add itself are what `pluggyFakeRequests` then lists.
-  async addBank(person: SignedInPerson, credentials: Credentials, { item = itemAnswer("UPDATED") }: NewBank = {}) {
+  async addBank(
+    person: SignedInPerson,
+    credentials: Credentials,
+    { item = itemAnswer("UPDATED"), accounts = [] }: NewBank = {},
+  ) {
     const itemId = randomUUID();
-    this.pluggyHasItem(credentials, itemId, item);
+    this.pluggyHasItem(credentials, itemId, item, accountsPage(accounts));
     const { status, body } = await jsonOf(await add(person, itemId));
     expect(status).toBe(201);
     return { itemId, id: String(body.id), status };

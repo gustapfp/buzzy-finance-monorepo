@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { accountsPage, newAccount } from "../pluggy/probeClient";
 import { callApi, pluggyFakeRequests } from "../utils";
 import {
   CREDENTIALS_REFUSED,
@@ -6,7 +8,10 @@ import {
   SECRET_REFUSED,
   UNREACHABLE,
   World,
+  add,
+  brokenAfterTheSecret,
   connectionOf,
+  expectNoPieceOf,
   itemAnswer,
   jsonOf,
   newCredentials,
@@ -154,6 +159,48 @@ describe("GET /api/v1/pluggy-connection", () => {
 });
 
 describe("credentials beside banks", () => {
+  test("C4 no body of any answer holds the secret or the API key", async () => {
+    const credentials = newCredentials();
+    const { clientId: client_id, clientSecret: client_secret, apiKey } = credentials;
+    const { cookie } = world.ana;
+    const account = newAccount("CHECKING_ACCOUNT");
+    const [first, copy] = [randomUUID(), randomUUID()];
+    const expectClean = async (response: Response, status: number, name?: string) => {
+      const text = await response.text();
+      expect({ status: response.status, name: response.ok ? undefined : JSON.parse(text).name }).toEqual({
+        status,
+        name,
+      });
+      expect(text).not.toContain(client_secret);
+      expectNoPieceOf(client_secret, text);
+      expect(text).not.toContain(apiKey);
+    };
+    const put = async (body: unknown) => await callApi("PUT", "/pluggy-connection", { cookie, body });
+
+    await expectClean(await put({ client_id: "abc", client_secret }), 422, "validation_error");
+    const broken = await put(brokenAfterTheSecret(credentials));
+    expect(broken.status).toBe(400);
+    expectNoPieceOf(client_secret, await broken.text());
+    await expectClean(await save(world.carla, credentials), 403, "forbidden");
+    await expectClean(await add(world.ana, first), 409, "pluggy_not_connected");
+    await expectClean(await put({ client_id, client_secret }), 422, "pluggy_credentials_refused");
+
+    world.pluggyAccepts(credentials);
+    world.pluggyHasItem(credentials, first, itemAnswer("UPDATED"), accountsPage([account]));
+    world.pluggyHasItem(credentials, copy, itemAnswer("UPDATED"), accountsPage([account]));
+    await expectClean(await put({ client_id, client_secret }), 200);
+    await expectClean(await callApi("GET", "/pluggy-connection", { cookie }), 200);
+    await expectClean(await add(world.ana, first), 201);
+    await expectClean(await add(world.ana, first), 200);
+    await expectClean(await add(world.ana, copy), 409, "pluggy_bank_repeated");
+    await expectClean(await add(world.ana, randomUUID()), 422, "pluggy_item_unknown");
+
+    world.pluggyAnswersAuth(credentials, DOWN);
+    await expectClean(await put({ client_id, client_secret }), 503, "pluggy_unreachable");
+    world.pluggyAnswersAuth(credentials, SECRET_REFUSED);
+    await expectClean(await add(world.ana, first), 422, "pluggy_credentials_refused");
+  });
+
   test("C5 an add authenticates with the saved pair", async () => {
     const stored = await world.connect(world.ana);
     await world.addBank(world.ana, stored);

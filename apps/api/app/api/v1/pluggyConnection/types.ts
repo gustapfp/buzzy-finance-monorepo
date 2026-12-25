@@ -1,5 +1,5 @@
 import type { Request, Response } from "express";
-import type { AuthenticateResult, ItemReason, ReadItemResult, SecretReason } from "infra/pluggy/types";
+import type { AuthenticateResult, ItemReason, PluggyAccount, ReadItemResult, SecretReason } from "infra/pluggy/types";
 
 export interface PluggyConnection {
   id: string;
@@ -20,6 +20,35 @@ export interface Bank {
   accounts_checked_at: Date | null;
 }
 
+export type ComparableAccount = Pick<PluggyAccount, "kind" | "number">;
+
+export interface StoredBank extends Bank {
+  accounts: ComparableAccount[];
+}
+
+export type FreshOutcome = ReadItemResult["outcome"];
+
+export interface ComparedBank {
+  // Buzzy's id of the bank.
+  itemId: string;
+  outcome: FreshOutcome;
+}
+
+export interface AccountsToSettle {
+  // Buzzy's id of the bank.
+  itemId: string;
+  accounts: ComparableAccount[];
+  comparedWith: ComparedBank[];
+}
+
+export type SettleAnswer = "repeated" | "unreadable" | "replaced" | "kept";
+
+export interface SettledAccounts {
+  answer: SettleAnswer;
+  // The row that is this bank afterwards.
+  id: string;
+}
+
 export type ReadableItem = Exclude<ReadItemResult, { outcome: "no_answer" }>;
 
 export interface BankToWrite {
@@ -34,6 +63,23 @@ export interface AddedBank {
   bank: BankResponseBody;
   isNew: boolean;
 }
+
+export interface BankToAdd {
+  userId: string;
+  connection: PluggyConnection;
+  // Pluggy's id of the item.
+  itemId: string;
+  item: ReadableItem;
+  accounts?: PluggyAccount[];
+  // The other banks read again on the way, by Pluggy's id of the item.
+  others: Map<string, ReadItemResult>;
+}
+
+export type AddAttempt =
+  | ({ state: "added" } & AddedBank)
+  | { state: "repeated" }
+  | { state: "needs_accounts" }
+  | { state: "needs_items"; itemIds: string[] };
 
 // ------ SCHEMAS ------
 export interface BankResponseBody {

@@ -1,6 +1,7 @@
 import type { ClientBase } from "pg";
 import { DB } from "infra/database/database";
 import {
+  PluggyBankRepeatedError,
   PluggyConnectionChangedError,
   PluggyCredentialsRefusedError,
   PluggyItemUnknownError,
@@ -9,26 +10,30 @@ import {
 } from "infra/errors/PluggyConnectionErrors";
 import { pluggyGateway } from "infra/pluggy/pluggyGateway";
 import type { PluggySession } from "infra/pluggy/session";
-import type { ItemReason } from "infra/pluggy/types";
+import type { ItemReason, PluggyAccount } from "infra/pluggy/types";
 import notificationModel from "../notifications/model";
+import { banksOf, writeBank } from "./bankRows";
+import { isSameBank, isStoredHealthy } from "./compareBanks";
 import {
-  GET_BANK_BY_ITEM_ID_STATEMENT,
-  INSERT_BANK_STATEMENT,
   LIST_BANKS_STATEMENT,
   LOCK_UNCHANGED_CONNECTION_STATEMENT,
+  MARK_BANK_NEEDS_ATTENTION_STATEMENT,
   MARK_SECRET_EXPIRED_STATEMENT,
-  UPDATE_BANK_STATEMENT,
 } from "./consts";
 import { authenticateConnection, findConnection } from "./credentials";
 import { itemIdFrom } from "./helpers";
+import { settleAccounts } from "./settleAccounts";
 import type {
+  AddAttempt,
   AddedBank,
   Bank,
   BankAddRequestBody,
   BankResponseBody,
-  BankToWrite,
+  BankToAdd,
+  ComparedBank,
   PluggyConnection,
   ReadableItem,
+  StoredBank,
 } from "./types";
 
 const toResponseBody = (bank: Bank): BankResponseBody => ({
@@ -95,27 +100,86 @@ const readItem = async (session: PluggySession, itemId: string): Promise<Readabl
   return item;
 };
 
-// The one place that writes a bank being added, added again, replaced or restored.
-const writeBank = async (bank: BankToWrite, client: ClientBase): Promise<Bank> => {
-  const { id, connectionId, pluggyItemId, item } = bank;
-  const values = [
-    pluggyItemId,
-    item.outcome === "person_must_act" ? item.reason : null,
-    item.consentExpiresAt === null ? null : new Date(item.consentExpiresAt),
-    item.outcome === "try_later",
-  ];
-  const result =
-    id === undefined
-      ? await client.query(INSERT_BANK_STATEMENT, [connectionId, ...values])
-      : await client.query(UPDATE_BANK_STATEMENT, [id, ...values]);
-  return result.rows[0];
+const readAccounts = async (session: PluggySession, itemId: string): Promise<PluggyAccount[]> => {
+  const result = await pluggyGateway.readAccounts(session, itemId);
+  if (result.outcome === "no_answer") {
+    throw new PluggyUnreachableError();
+  }
+  if (result.outcome === "person_must_act") {
+    throw new PluggyItemUnknownError(itemId);
+  }
+  return result.accounts;
 };
+
+const matchesOf = (banks: StoredBank[], itemId: string, accounts: PluggyAccount[]) =>
+  banks.filter((bank) => bank.pluggy_item_id !== itemId && isSameBank(accounts, bank.accounts));
 
 const notifyAttention = async (userId: string, bankId: string, reason: ItemReason, client: ClientBase) =>
   await notificationModel.notify(
     { userId, kind: "bank_attention", subject: `${bankId}:${reason}`, data: { reason } },
     client,
   );
+
+// A bank stored as Healthy that Pluggy has just refused gets its reason and its notification.
+const noteFreshHealth = async (
+  { userId, others }: BankToAdd,
+  matches: StoredBank[],
+  client: ClientBase,
+): Promise<ComparedBank[]> => {
+  const comparedWith: ComparedBank[] = [];
+  for (const match of matches) {
+    const fresh = others.get(match.pluggy_item_id);
+    if (!fresh) {
+      continue;
+    }
+    comparedWith.push({ itemId: match.id, outcome: fresh.outcome });
+    if (fresh.outcome === "person_must_act" && isStoredHealthy(match)) {
+      await client.query(MARK_BANK_NEEDS_ATTENTION_STATEMENT, [match.id, fresh.reason]);
+      await notifyAttention(userId, match.id, fresh.reason, client);
+    }
+  }
+  return comparedWith;
+};
+
+// Saves the bank, or answers what Pluggy still has to be asked before it can: a transaction never waits on Pluggy.
+const tryToAdd = async (toAdd: BankToAdd, client: ClientBase): Promise<AddAttempt> => {
+  const { userId, connection, itemId, item, accounts, others } = toAdd;
+  await lockUnchanged(connection, client);
+  const banks = await banksOf(connection.id, client);
+  const known = banks.find((bank) => bank.pluggy_item_id === itemId);
+  const isLive = known !== undefined && known.removed_at === null;
+  const mustCompare = item.outcome === "healthy" && !(isLive && known.accounts_checked_at !== null);
+  if (mustCompare && accounts === undefined) {
+    return { state: "needs_accounts" };
+  }
+  const matches = mustCompare && accounts ? matchesOf(banks, itemId, accounts) : [];
+  const unread = matches.filter((bank) => isStoredHealthy(bank) && !others.has(bank.pluggy_item_id));
+  if (unread.length > 0) {
+    return { state: "needs_items", itemIds: unread.map((bank) => bank.pluggy_item_id) };
+  }
+
+  const bank = await writeBank({ id: known?.id, connectionId: connection.id, pluggyItemId: itemId, item }, client);
+  if (item.outcome === "person_must_act") {
+    await notifyAttention(userId, bank.id, item.reason, client);
+  }
+  if (!mustCompare || accounts === undefined) {
+    return { state: "added", bank: toResponseBody(bank), isNew: !isLive };
+  }
+
+  const comparedWith = await noteFreshHealth(toAdd, matches, client);
+  const { answer, id } = await settleAccounts({ itemId: bank.id, accounts, comparedWith }, client);
+  if (answer === "unreadable") {
+    throw new PluggyUnreachableError();
+  }
+  if (answer === "repeated") {
+    // Only a bank that was already listed leaves a trace: it is Removed now. A new or removed one stays as it was.
+    if (!isLive) {
+      throw new PluggyBankRepeatedError();
+    }
+    return { state: "repeated" };
+  }
+  return { state: "added", bank: toResponseBody({ ...bank, id }), isNew: !isLive };
+};
 
 export const addBank = async (userId: string, body: BankAddRequestBody | undefined): Promise<AddedBank> => {
   const itemId = itemIdFrom(body);
@@ -125,14 +189,21 @@ export const addBank = async (userId: string, body: BankAddRequestBody | undefin
   }
   const session = await openSession(userId, connection);
   const item = await readItem(session, itemId);
-  return await DB.transaction(async (client) => {
-    await lockUnchanged(connection, client);
-    const found = await client.query(GET_BANK_BY_ITEM_ID_STATEMENT, [connection.id, itemId]);
-    const known: Bank | undefined = found.rows[0];
-    const bank = await writeBank({ id: known?.id, connectionId: connection.id, pluggyItemId: itemId, item }, client);
-    if (item.outcome === "person_must_act") {
-      await notifyAttention(userId, bank.id, item.reason, client);
+  const toAdd: BankToAdd = { userId, connection, itemId, item, others: new Map() };
+  for (;;) {
+    const attempt = await DB.transaction((client) => tryToAdd(toAdd, client));
+    if (attempt.state === "added") {
+      return attempt;
     }
-    return { bank: toResponseBody(bank), isNew: !known || known.removed_at !== null };
-  });
+    if (attempt.state === "repeated") {
+      throw new PluggyBankRepeatedError();
+    }
+    if (attempt.state === "needs_accounts") {
+      toAdd.accounts = await readAccounts(session, itemId);
+    } else {
+      for (const other of attempt.itemIds) {
+        toAdd.others.set(other, await pluggyGateway.readItem(session, other));
+      }
+    }
+  }
 };

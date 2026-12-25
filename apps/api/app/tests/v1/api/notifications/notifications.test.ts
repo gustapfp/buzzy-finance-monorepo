@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
 import notificationModel from "api/v1/notifications/model";
 import type { NotificationKind } from "api/v1/notifications/types";
-import { SECRET_EXPIRED, World, add, itemAnswer, jsonOf } from "../pluggyConnection/support";
+import { accountsPage, newAccount } from "../pluggy/probeClient";
+import { DOWN, SECRET_EXPIRED, SECRET_REFUSED, World, add, itemAnswer, jsonOf } from "../pluggyConnection/support";
 import { ISO_TIMESTAMP, callApi } from "../utils";
 import type { SignedInPerson } from "../utils";
 
@@ -151,6 +152,23 @@ describe("what adding a bank writes", () => {
         data: { reason: "secret_expired" },
       },
     ]);
+  });
+
+  test("C104 nothing to do writes no notification", async () => {
+    const credentials = await world.connect(world.ana);
+    const account = newAccount("CHECKING_ACCOUNT");
+    await world.addBank(world.ana, credentials, { accounts: [account] });
+    await world.addBank(world.ana, credentials, { item: itemAnswer("UPDATING") });
+
+    const itemId = randomUUID();
+    world.pluggyHasItem(credentials, itemId, itemAnswer("UPDATED"), accountsPage([account]));
+    expect((await add(world.ana, itemId)).status).toBe(409);
+    world.pluggyHasItem(credentials, itemId, DOWN);
+    expect((await add(world.ana, itemId)).status).toBe(503);
+    world.pluggyAnswersAuth(credentials, SECRET_REFUSED);
+    expect((await add(world.ana, itemId)).status).toBe(422);
+
+    expect(await written()).toEqual([]);
   });
 
   test("C106 the same notice is written once a month and another reason is another notice", async () => {

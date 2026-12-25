@@ -68,14 +68,6 @@ WHERE
 ORDER BY pluggy_items.created_at, pluggy_items.id;
 `;
 
-export const GET_BANK_BY_ITEM_ID_STATEMENT = `
-SELECT *
-FROM pluggy_items
-WHERE
-  connection_id = $1
-  AND pluggy_item_id = $2;
-`;
-
 export const INSERT_BANK_STATEMENT = `
 INSERT INTO pluggy_items (connection_id, pluggy_item_id, attention_reason, consent_expires_at, failing_since)
 VALUES ($1, $2, $3, $4, CASE WHEN $5::boolean THEN (now() AT TIME ZONE 'America/Sao_Paulo')::date END)
@@ -88,6 +80,15 @@ SET
   pluggy_item_id = $2,
   attention_reason = $3,
   consent_expires_at = $4,
+  accounts_checked_at = CASE
+    WHEN removed_at IS NOT NULL
+    AND EXISTS (
+      SELECT 1
+      FROM pluggy_item_accounts
+      WHERE item_id = pluggy_items.id
+    ) THEN NULL
+    ELSE accounts_checked_at
+  END,
   failing_since = CASE
     WHEN $5::boolean THEN COALESCE(failing_since, (now() AT TIME ZONE 'America/Sao_Paulo')::date)
   END,
@@ -96,4 +97,79 @@ SET
 WHERE
   id = $1
 RETURNING *;
+`;
+
+export const LOCK_CONNECTION_OF_BANK_STATEMENT = `
+SELECT pluggy_connections.id
+FROM pluggy_connections
+JOIN pluggy_items ON pluggy_items.connection_id = pluggy_connections.id
+WHERE
+  pluggy_items.id = $1
+FOR UPDATE OF pluggy_connections;
+`;
+
+export const LIST_BANKS_WITH_ACCOUNTS_STATEMENT = `
+SELECT
+  pluggy_items.*,
+  COALESCE(
+    (
+      SELECT json_agg(json_build_object('kind', kind, 'number', number))
+      FROM pluggy_item_accounts
+      WHERE item_id = pluggy_items.id
+    ),
+    '[]'
+  ) AS accounts
+FROM pluggy_items
+WHERE
+  connection_id = $1
+ORDER BY created_at DESC, id;
+`;
+
+export const MARK_BANK_NEEDS_ATTENTION_STATEMENT = `
+UPDATE pluggy_items
+SET
+  attention_reason = $2,
+  failing_since = NULL,
+  updated_at = now()
+WHERE
+  id = $1;
+`;
+
+export const RETIRE_BANKS_STATEMENT = `
+UPDATE pluggy_items
+SET
+  removed_at = now(),
+  updated_at = now()
+WHERE
+  id = ANY($1::uuid[])
+  AND removed_at IS NULL;
+`;
+
+export const DELETE_BANK_STATEMENT = `
+DELETE FROM pluggy_items
+WHERE
+  id = $1;
+`;
+
+export const DELETE_ACCOUNTS_STATEMENT = `
+DELETE FROM pluggy_item_accounts
+WHERE
+  item_id = $1;
+`;
+
+// Two cards of one bank can end in the same four digits.
+export const INSERT_ACCOUNTS_STATEMENT = `
+INSERT INTO pluggy_item_accounts (item_id, kind, number)
+SELECT $1, kind, number
+FROM unnest($2::text[], $3::text[]) AS accounts (kind, number)
+ON CONFLICT DO NOTHING;
+`;
+
+export const MARK_ACCOUNTS_CHECKED_STATEMENT = `
+UPDATE pluggy_items
+SET
+  accounts_checked_at = now(),
+  updated_at = now()
+WHERE
+  id = $1;
 `;

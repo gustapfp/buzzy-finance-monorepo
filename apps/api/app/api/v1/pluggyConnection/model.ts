@@ -1,5 +1,6 @@
 import { addBank, listBanks } from "./banks";
 import { authenticateConnection, findConnection, saveCredentials } from "./credentials";
+import { settleAccounts } from "./settleAccounts";
 import type { PluggyConnectionResponseBody } from "./types";
 
 const getConnection = async (userId: string): Promise<PluggyConnectionResponseBody> => {
@@ -16,6 +17,7 @@ export const pluggyConnectionModel = {
   saveCredentials,
   authenticateConnection,
   addBank,
+  settleAccounts,
 };
 
 export default pluggyConnectionModel;

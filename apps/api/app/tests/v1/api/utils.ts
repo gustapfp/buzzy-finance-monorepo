@@ -339,7 +339,15 @@ export type PluggyAnswerBody = { status: number; headers?: Record<string, string
 export type PluggyFakeStep = PluggyAnswerBody | { fault: "network" | "hang" };
 export type PluggyFakeAnswer = PluggyFakeStep | PluggyFakeStep[];
 export type PluggyFakeState = {
-  clients: Record<string, { secret: string; auth?: PluggyFakeAnswer; items: Record<string, PluggyFakeAnswer> }>;
+  clients: Record<
+    string,
+    {
+      secret: string;
+      auth?: PluggyFakeAnswer;
+      items: Record<string, PluggyFakeAnswer>;
+      accounts?: Record<string, PluggyFakeAnswer>;
+    }
+  >;
 };
 export type PluggyFakeRequest = {
   method: string;
