@@ -603,7 +603,7 @@ describe("Session API", () => {
       expect(firstBody.user).toEqual({
         username: TEST_USER.username,
         email: TEST_USER.email,
-        permission: ["create:session:own"],
+        permission: ["create:session:own", "create:pluggy_connection:own"],
         username_confirmed_at: expect.stringMatching(ISO_TIMESTAMP),
         updated_at: firstBody.user.updated_at,
       });

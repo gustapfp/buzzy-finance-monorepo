@@ -1,9 +1,10 @@
 import { Client, Pool } from "pg";
-import type { QueryResult, QueryResultRow } from "pg";
+import type { PoolClient, QueryResult, QueryResultRow } from "pg";
 import type { DatabaseStatusResponse } from "../types";
 import { DATABASE_CONFIG } from "../consts";
 import { logger } from "../../api/utils/logger";
 import { ServiceUnavailableError } from "infra/errors/ServiceUnavailable";
+import { BaseError } from "infra/errors/BaseError";
 import { BaseErrorResponse } from "infra/errors/types";
 
 export const createClient = (): Client => {
@@ -74,6 +75,40 @@ const query = async (statement: string, values: any[]): Promise<QueryResult<any>
   }
 };
 
+const connectForTransaction = async (): Promise<PoolClient> => {
+  try {
+    return await DB_POOL.connect();
+  } catch (err) {
+    logger.error(err, "Unable to start the transaction");
+    throw new ServiceUnavailableError(err, "Database");
+  }
+};
+
+const transaction = async <T>(work: (client: PoolClient) => Promise<T>): Promise<T> => {
+  const client = await connectForTransaction();
+  let isBroken = false;
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (err) {
+    if (!(err instanceof BaseError)) {
+      logger.error(err, "Unable to finish the transaction");
+    }
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      isBroken = true;
+      logger.error(rollbackError, "Unable to roll the transaction back");
+    }
+    throw err;
+  } finally {
+    client.release(isBroken);
+  }
+};
+
 export const DB = {
   query,
+  transaction,
 };

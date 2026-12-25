@@ -130,14 +130,14 @@ describe("the fake answers as Pluggy does", () => {
 describe("the fake stands between the suite and the network", () => {
   test("nothing sent to Pluggy reaches the network", async () => {
     setPluggyFake({ clients: {} });
-    for (const [method, path] of [
-      ["GET", "/accounts"],
-      ["PATCH", `/items/${randomUUID()}`],
-      ["PUT", `/items/${randomUUID()}`],
-      ["DELETE", `/items/${randomUUID()}`],
+    for (const [method, path, refused] of [
+      ["GET", "/accounts", 401],
+      ["PATCH", `/items/${randomUUID()}`, 404],
+      ["PUT", `/items/${randomUUID()}`, 404],
+      ["DELETE", `/items/${randomUUID()}`, 404],
     ] as const) {
       const answers = await probe.run("fetchInEveryForm", `${PLUGGY}${path}`, { method });
-      expect(answers.map(({ status }) => status)).toEqual([404, 404, 404]);
+      expect(answers.map(({ status }) => status)).toEqual([refused, refused, refused]);
     }
     await postAuth({});
     await getItem(randomUUID());
