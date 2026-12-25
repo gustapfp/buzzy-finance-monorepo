@@ -1,5 +1,6 @@
 import type { ClientBase } from "pg";
 import { DB } from "infra/database/database";
+import { NotFoundError } from "infra/errors/NotFoundError";
 import {
   PluggyBankRepeatedError,
   PluggyConnectionChangedError,
@@ -11,6 +12,7 @@ import {
 import { pluggyGateway } from "infra/pluggy/pluggyGateway";
 import type { PluggySession } from "infra/pluggy/session";
 import type { ItemReason, PluggyAccount } from "infra/pluggy/types";
+import { isUuid } from "infra/utils";
 import notificationModel from "../notifications/model";
 import { banksOf, writeBank } from "./bankRows";
 import { isSameBank, isStoredHealthy } from "./compareBanks";
@@ -19,6 +21,7 @@ import {
   LOCK_UNCHANGED_CONNECTION_STATEMENT,
   MARK_BANK_NEEDS_ATTENTION_STATEMENT,
   MARK_SECRET_EXPIRED_STATEMENT,
+  REMOVE_BANK_STATEMENT,
 } from "./consts";
 import { authenticateConnection, findConnection } from "./credentials";
 import { itemIdFrom } from "./helpers";
@@ -205,5 +208,12 @@ export const addBank = async (userId: string, body: BankAddRequestBody | undefin
         toAdd.others.set(other, await pluggyGateway.readItem(session, other));
       }
     }
+  }
+};
+
+export const removeBank = async (userId: string, id: string): Promise<void> => {
+  const removed = isUuid(id) ? await DB.query(REMOVE_BANK_STATEMENT, [id, userId]) : undefined;
+  if (!removed?.rows[0]) {
+    throw new NotFoundError(null, "Não encontramos esse banco", "Atualize a lista de bancos");
   }
 };

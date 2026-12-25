@@ -1,4 +1,4 @@
-import type { Request } from "express";
+import type { Request, Response } from "express";
 import { PERMISSIONS } from "infra/auth/authorization";
 import sessionModel from "../session/model";
 import userModel from "../users/model";
@@ -35,6 +35,26 @@ export const addBankController = async (request: BankAddRequest, response: BankA
     await userModel.requirePermission(user.id, PERMISSIONS.CREATE_OWN_PLUGGY_CONNECTION);
     const { bank, isNew } = await pluggyConnectionModel.addBank(user.id, request.body);
     return response.status(isNew ? 201 : 200).json(bank);
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const disconnectController = async (request: Request, response: Response) => {
+  try {
+    const { user } = await sessionModel.validateUserSession(request);
+    await pluggyConnectionModel.disconnect(user.id);
+    return response.status(204).end();
+  } catch (err) {
+    return handleUnexpectedError(err, response);
+  }
+};
+
+export const removeBankController = async (request: Request<{ id: string }>, response: Response) => {
+  try {
+    const { user } = await sessionModel.validateUserSession(request);
+    await pluggyConnectionModel.removeBank(user.id, request.params.id);
+    return response.status(204).end();
   } catch (err) {
     return handleUnexpectedError(err, response);
   }

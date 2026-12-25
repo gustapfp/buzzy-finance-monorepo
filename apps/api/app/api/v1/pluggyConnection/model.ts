@@ -1,5 +1,5 @@
-import { addBank, listBanks } from "./banks";
-import { authenticateConnection, findConnection, saveCredentials } from "./credentials";
+import { addBank, listBanks, removeBank } from "./banks";
+import { authenticateConnection, disconnect, findConnection, saveCredentials } from "./credentials";
 import { settleAccounts } from "./settleAccounts";
 import type { PluggyConnectionResponseBody } from "./types";
 
@@ -16,7 +16,9 @@ export const pluggyConnectionModel = {
   getConnection,
   saveCredentials,
   authenticateConnection,
+  disconnect,
   addBank,
+  removeBank,
   settleAccounts,
 };
 

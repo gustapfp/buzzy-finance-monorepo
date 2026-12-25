@@ -15,6 +15,7 @@ import {
   itemAnswer,
   jsonOf,
   newCredentials,
+  remove,
   save,
 } from "./support";
 
@@ -159,6 +160,27 @@ describe("GET /api/v1/pluggy-connection", () => {
 });
 
 describe("credentials beside banks", () => {
+  test("C31 GET lists the banks not removed, oldest first, with four fields each", async () => {
+    const credentials = await world.connect(world.ana);
+    const banks = [];
+    for (let added = 0; added < 3; added += 1) {
+      banks.push(await world.addBank(world.ana, credentials));
+    }
+    expect((await remove(world.ana, String(banks[1]?.id))).status).toBe(204);
+    world.publish();
+
+    const { status, body } = await connectionOf(world.ana);
+
+    expect(status).toBe(200);
+    expect(Object.keys(body).sort()).toEqual(["attention_reason", "client_id", "items"]);
+    const items = body.items as Record<string, unknown>[];
+    expect(items.map(({ id }) => id)).toEqual([banks[0]?.id, banks[2]?.id]);
+    for (const item of items) {
+      expect(Object.keys(item).sort()).toEqual(["attention_reason", "consent_expires_at", "id", "pluggy_item_id"]);
+    }
+    expect(pluggyFakeRequests()).toEqual([]);
+  });
+
   test("C4 no body of any answer holds the secret or the API key", async () => {
     const credentials = newCredentials();
     const { clientId: client_id, clientSecret: client_secret, apiKey } = credentials;

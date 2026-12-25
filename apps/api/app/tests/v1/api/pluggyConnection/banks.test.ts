@@ -10,12 +10,15 @@ import {
   SECRET_REFUSED,
   UNREACHABLE,
   World,
+  BOTH_PERMISSIONS,
   add,
   connectionOf,
+  disconnect,
   itemAnswer,
   jsonOf,
   newCredentials,
   refusal,
+  remove,
   save,
 } from "./support";
 import type { Credentials } from "./support";
@@ -355,5 +358,112 @@ describe("one place writes a bank", () => {
     ]) {
       expect(() => expectOneWriter([...sources(), { file: "api/v1/other.ts", text }])).toThrow();
     }
+  });
+});
+
+const storedAccounts = async (id: string) =>
+  (await world.client.query("SELECT kind, number FROM pluggy_item_accounts WHERE item_id = $1", [id])).rows;
+
+const bankRow = async (id: string) =>
+  (await world.client.query("SELECT * FROM pluggy_items WHERE id = $1", [id])).rows[0];
+
+describe("DELETE /api/v1/pluggy-connection/items/:id", () => {
+  test("C91 removing a bank keeps its row and its accounts", async () => {
+    const accounts = () => [newAccount("CHECKING_ACCOUNT")];
+    const healthy = await world.addBank(world.ana, credentials, { accounts: accounts() });
+    const needy = await world.addBank(world.ana, credentials, { accounts: accounts() });
+    world.pluggyHasItem(credentials, needy.itemId, NEEDS_PERSON);
+    expect((await add(world.ana, needy.itemId)).status).toBe(200);
+    await world.setPermissions(world.carla, BOTH_PERMISSIONS);
+    const hers = await world.addBank(world.carla, await world.connect(world.carla), { accounts: accounts() });
+    await world.setPermissions(world.carla, ["create:session:own"]);
+
+    for (const [person, id] of [
+      [world.ana, healthy.id],
+      [world.ana, needy.id],
+      [world.carla, hers.id],
+    ] as const) {
+      const before = { row: await bankRow(id), accounts: await storedAccounts(id) };
+      expect(before.accounts).toHaveLength(1);
+
+      const response = await remove(person, id);
+
+      expect(response.status).toBe(204);
+      expect(await response.text()).toBe("");
+      expect(await bankRow(id)).toEqual({
+        ...before.row,
+        removed_at: expect.any(Date),
+        updated_at: expect.any(Date),
+      });
+      expect(await storedAccounts(id)).toEqual(before.accounts);
+      const items = (await connectionOf(person)).body.items as { id: string }[];
+      expect(items.map((bank) => bank.id)).not.toContain(id);
+    }
+  });
+
+  test("C92 removing twice keeps the first date", async () => {
+    const { id } = await world.addBank(world.ana, credentials);
+    expect((await remove(world.ana, id)).status).toBe(204);
+    const { removed_at } = await bankRow(id);
+
+    expect((await remove(world.ana, id)).status).toBe(204);
+
+    expect(removed_at).not.toBeNull();
+    expect((await bankRow(id)).removed_at).toEqual(removed_at);
+  });
+
+  test("C93 another person's bank is a 404 like one that does not exist", async () => {
+    const { id } = await world.addBank(world.ana, credentials);
+    await world.connect(world.bob);
+
+    const answers = [];
+    for (const wrong of [id, randomUUID(), "abc"]) {
+      answers.push(await jsonOf(await remove(world.bob, wrong)));
+    }
+
+    expect(answers[0]).toMatchObject({ status: 404, body: { name: "not_found_error" } });
+    expect(answers).toEqual([answers[0], answers[0], answers[0]]);
+    expect((await bankRow(id)).removed_at).toBeNull();
+  });
+});
+
+describe("DELETE /api/v1/pluggy-connection", () => {
+  test("C94 disconnecting erases the credentials and keeps the banks", async () => {
+    await world.addBank(world.ana, credentials);
+    await world.addBank(world.ana, credentials, { item: NEEDS_PERSON });
+    await world.updateConnection(world.ana, "attention_reason", "secret_expired");
+    await world.updateConnection(world.ana, "failing_since", "2026-01-02");
+    const before = await world.bankRows(world.ana);
+    const { items } = (await connectionOf(world.ana)).body;
+
+    expect((await disconnect(world.ana)).status).toBe(204);
+
+    expect(await world.connectionRow(world.ana)).toMatchObject({
+      client_id: null,
+      client_secret: null,
+      secret_saved_at: null,
+      attention_reason: null,
+      failing_since: null,
+    });
+    expect(await world.bankRows(world.ana)).toEqual(before);
+    expect(items).toHaveLength(2);
+    expect((await connectionOf(world.ana)).body).toEqual({ client_id: null, attention_reason: null, items });
+  });
+
+  test("C95 disconnecting is always a 204", async () => {
+    for (const person of [world.bob, world.ana, world.ana, world.carla]) {
+      expect((await disconnect(person)).status).toBe(204);
+    }
+  });
+
+  test("C96 connecting again finds the same banks", async () => {
+    const added = [await world.addBank(world.ana, credentials), await world.addBank(world.ana, credentials)];
+    expect((await disconnect(world.ana)).status).toBe(204);
+
+    expect((await save(world.ana, credentials)).status).toBe(200);
+
+    const { status, body } = await connectionOf(world.ana);
+    expect(status).toBe(200);
+    expect((body.items as { id: string }[]).map(({ id }) => id)).toEqual(added.map(({ id }) => id));
   });
 });

@@ -173,3 +173,37 @@ SET
 WHERE
   id = $1;
 `;
+
+export const DISCONNECT_STATEMENT = `
+UPDATE pluggy_connections
+SET
+  client_id = NULL,
+  client_secret = NULL,
+  secret_saved_at = NULL,
+  attention_reason = NULL,
+  failing_since = NULL,
+  revision = revision + 1,
+  updated_at = now()
+WHERE
+  user_id = $1;
+`;
+
+// Takes the lock an add holds while it compares banks, so a bank never leaves the list in the middle of a comparison.
+export const REMOVE_BANK_STATEMENT = `
+WITH connection AS (
+  SELECT id
+  FROM pluggy_connections
+  WHERE
+    user_id = $2
+  FOR UPDATE
+)
+UPDATE pluggy_items
+SET
+  removed_at = COALESCE(removed_at, now()),
+  updated_at = now()
+FROM connection
+WHERE
+  pluggy_items.id = $1
+  AND pluggy_items.connection_id = connection.id
+RETURNING pluggy_items.id;
+`;

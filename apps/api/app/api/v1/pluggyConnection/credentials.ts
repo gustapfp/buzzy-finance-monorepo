@@ -9,6 +9,7 @@ import {
 import { pluggyGateway } from "infra/pluggy/pluggyGateway";
 import {
   DELETE_UNUSED_CONNECTION_STATEMENT,
+  DISCONNECT_STATEMENT,
   GET_CONNECTION_STATEMENT,
   SAVE_CREDENTIALS_STATEMENT,
   START_SAVE_STATEMENT,
@@ -48,4 +49,8 @@ export const authenticateConnection = async (userId: string): Promise<Authentica
     return { outcome: "no_answer" };
   }
   return await pluggyGateway.authenticate({ clientId: connection.client_id, clientSecret });
+};
+
+export const disconnect = async (userId: string): Promise<void> => {
+  await DB.query(DISCONNECT_STATEMENT, [userId]);
 };

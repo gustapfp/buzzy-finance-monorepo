@@ -174,6 +174,12 @@ export const save = async (
 export const add = async ({ cookie }: SignedInPerson, itemId: string, origin?: string) =>
   await callApi("POST", "/pluggy-connection/items", { cookie, body: { item_id: itemId }, origin });
 
+export const remove = async ({ cookie }: SignedInPerson, id: string) =>
+  await callApi("DELETE", `/pluggy-connection/items/${id}`, { cookie });
+
+export const disconnect = async ({ cookie }: SignedInPerson) =>
+  await callApi("DELETE", "/pluggy-connection", { cookie });
+
 export const connectionOf = async ({ cookie }: SignedInPerson) =>
   await jsonOf(await callApi("GET", "/pluggy-connection", { cookie }));
 
