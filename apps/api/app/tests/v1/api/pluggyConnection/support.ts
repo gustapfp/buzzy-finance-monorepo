@@ -180,6 +180,8 @@ export const remove = async ({ cookie }: SignedInPerson, id: string) =>
 export const disconnect = async ({ cookie }: SignedInPerson) =>
   await callApi("DELETE", "/pluggy-connection", { cookie });
 
+export const deleteMyData = async ({ cookie }: SignedInPerson) => await callApi("DELETE", "/data", { cookie });
+
 export const connectionOf = async ({ cookie }: SignedInPerson) =>
   await jsonOf(await callApi("GET", "/pluggy-connection", { cookie }));
 

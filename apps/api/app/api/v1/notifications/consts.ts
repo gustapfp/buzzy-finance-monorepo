@@ -24,3 +24,9 @@ WHERE
   AND user_id = $2
 RETURNING id, kind, subject, data, read_at, created_at;
 `;
+
+export const DELETE_NOTIFICATIONS_OF_USER_STATEMENT = `
+DELETE FROM notifications
+WHERE
+  user_id = $1;
+`;

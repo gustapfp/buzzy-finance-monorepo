@@ -4,6 +4,7 @@ import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { asRecord, isUuid } from "infra/utils";
 import {
+  DELETE_NOTIFICATIONS_OF_USER_STATEMENT,
   INSERT_NOTIFICATION_STATEMENT,
   LIST_NOTIFICATIONS_STATEMENT,
   MARK_NOTIFICATION_READ_STATEMENT,
@@ -45,10 +46,15 @@ const markRead = async (
   return toResponseBody(notification);
 };
 
+const deleteAllOfUser = async (userId: string, client: ClientBase): Promise<void> => {
+  await client.query(DELETE_NOTIFICATIONS_OF_USER_STATEMENT, [userId]);
+};
+
 export const notificationModel = {
   notify,
   listNotifications,
   markRead,
+  deleteAllOfUser,
 };
 
 export default notificationModel;

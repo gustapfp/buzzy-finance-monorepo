@@ -207,3 +207,9 @@ WHERE
   AND pluggy_items.connection_id = connection.id
 RETURNING pluggy_items.id;
 `;
+
+export const DELETE_CONNECTION_OF_USER_STATEMENT = `
+DELETE FROM pluggy_connections
+WHERE
+  user_id = $1;
+`;

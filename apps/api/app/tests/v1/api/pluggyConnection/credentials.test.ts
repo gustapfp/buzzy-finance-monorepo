@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { accountsPage, newAccount } from "../pluggy/probeClient";
-import { callApi, pluggyFakeRequests } from "../utils";
+import { UNAUTHORIZED_BODY, callApi, pluggyFakeRequests } from "../utils";
 import {
   CREDENTIALS_REFUSED,
   DOWN,
@@ -272,5 +272,169 @@ describe("credentials beside banks", () => {
     const { clientId } = await world.connect(world.bob);
 
     expect((await connectionOf(world.bob)).body).toEqual({ client_id: clientId, attention_reason: null, items: [] });
+  });
+});
+
+describe("the eight routes together", () => {
+  const routes = (bankId: string = randomUUID(), notificationId: string = randomUUID()) =>
+    [
+      ["PUT", "/pluggy-connection"],
+      ["GET", "/pluggy-connection"],
+      ["DELETE", "/pluggy-connection"],
+      ["POST", "/pluggy-connection/items"],
+      ["DELETE", `/pluggy-connection/items/${bankId}`],
+      ["DELETE", "/data"],
+      ["GET", "/notifications"],
+      ["PATCH", `/notifications/${notificationId}`],
+    ] as const;
+
+  const everyRow = async () => {
+    const tables: Record<string, unknown[]> = {};
+    for (const table of ["pluggy_connections", "pluggy_items", "pluggy_item_accounts", "notifications"]) {
+      tables[table] = (await world.client.query(`SELECT * FROM ${table}`)).rows;
+    }
+    return tables;
+  };
+
+  test("C33 all eight routes answer 401 without a session", async () => {
+    const credentials = await world.connect(world.ana);
+    const { id } = await world.addBank(world.ana, credentials, { item: itemAnswer("WAITING_USER_INPUT") });
+    const before = await everyRow();
+    const [notification] = before.notifications as { id: string }[];
+    world.publish();
+    const bodies: Record<string, unknown> = {
+      PUT: { client_id: credentials.clientId, client_secret: credentials.clientSecret },
+      POST: { item_id: randomUUID() },
+      PATCH: { read: true },
+    };
+
+    for (const [method, path] of routes(id, notification?.id)) {
+      const answer = await jsonOf(await callApi(method, path, { body: bodies[method] }));
+      expect({ method, path, ...answer }).toEqual({ method, path, status: 401, body: UNAUTHORIZED_BODY });
+    }
+
+    expect(pluggyFakeRequests()).toEqual([]);
+    expect(await everyRow()).toEqual(before);
+  });
+
+  test("C34 a method that is not listed answers 405", async () => {
+    const { cookie } = world.ana;
+    const listed = new Map<string, string[]>();
+    for (const [method, path] of routes()) {
+      listed.set(path, [...(listed.get(path) ?? []), method]);
+    }
+    expect(listed.size).toBe(6);
+
+    for (const [path, methods] of listed) {
+      for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"].filter((name) => !methods.includes(name))) {
+        const { status } = await callApi(method, path, { cookie });
+        expect({ method, path, status }).toEqual({ method, path, status: 405 });
+      }
+    }
+  });
+
+  test("C126 the refusals speak the Portuguese of Surface", async () => {
+    const { cookie } = world.ana;
+    const person = { cookie };
+    const carla = { cookie: world.carla.cookie };
+    const { clientId: client_id, clientSecret: client_secret } = newCredentials();
+    const forbidden = "Sua conta não tem permissão para conectar bancos";
+    const refused = async (
+      [method, path]: readonly [string, string],
+      options: { cookie: string; body?: unknown },
+      status: number,
+      message: string,
+    ) => {
+      const answer = await jsonOf(await callApi(method, path, options));
+      expect({ status: answer.status, message: answer.body.message }).toEqual({ status, message });
+      expect(answer.body.action).toMatch(/\S/);
+      expect(answer.body.action).not.toMatch(/\b(the|your|please|again|support|check)\b/i);
+    };
+    const put = ["PUT", "/pluggy-connection"] as const;
+    const post = ["POST", "/pluggy-connection/items"] as const;
+
+    await refused(put, { ...person, body: {} }, 422, "Confira estes campos: client_id, client_secret");
+    await refused(put, { ...person, body: { client_id } }, 422, "Confira estes campos: client_secret");
+    await refused(put, { ...person, body: { client_secret } }, 422, "Confira estes campos: client_id");
+    await refused(post, { ...person, body: {} }, 422, "Confira estes campos: item_id");
+    await refused(["PATCH", `/notifications/${randomUUID()}`], person, 422, "Confira estes campos: read");
+    await refused(put, carla, 403, forbidden);
+    await refused(post, carla, 403, forbidden);
+    await refused(["DELETE", `/pluggy-connection/items/${randomUUID()}`], person, 404, "Não encontramos esse banco");
+    await refused(
+      ["PATCH", `/notifications/${randomUUID()}`],
+      { ...person, body: { read: true } },
+      404,
+      "Não encontramos essa notificação",
+    );
+
+    const item = { ...person, body: { item_id: randomUUID() } };
+    const pair = { ...person, body: { client_id, client_secret } };
+    await refused(post, item, 409, "Salve o client id e o client secret antes de adicionar um banco");
+    await refused(put, pair, 422, CREDENTIALS_REFUSED.message);
+    const credentials = await world.connect(world.ana);
+    const unknown = `Não encontramos o item ${item.body.item_id} no seu MeuPluggy. Confira o id no Passport`;
+    await refused(post, item, 422, unknown);
+    const accounts = [newAccount("CHECKING_ACCOUNT")];
+    await world.addBank(world.ana, credentials, { accounts });
+    world.pluggyHasItem(credentials, item.body.item_id, itemAnswer("UPDATED"), accountsPage(accounts));
+    await refused(post, item, 409, "Esse banco já está conectado");
+    world.pluggyAnswersAuth(credentials, DOWN);
+    await refused(post, item, 503, UNREACHABLE.message);
+  });
+
+  test("C63 the whole slice sends Pluggy only a sign-in and two reads", async () => {
+    const { cookie } = world.ana;
+    const credentials = newCredentials();
+    const [first, copy, needy] = [randomUUID(), randomUUID(), randomUUID()];
+    const [shared, other] = [newAccount("CHECKING_ACCOUNT"), newAccount("SAVINGS_ACCOUNT")];
+    const pages = [accountsPage([shared], { totalPages: 2 }), accountsPage([other], { page: 2, totalPages: 2 })];
+    world.pluggyAccepts(credentials);
+    world.pluggyHasItem(credentials, first, itemAnswer("UPDATED"), pages);
+    world.pluggyHasItem(credentials, copy, itemAnswer("UPDATED"), accountsPage([shared]));
+    world.pluggyHasItem(credentials, needy, itemAnswer("WAITING_USER_INPUT"));
+
+    let seen = 0;
+    const visited = new Set<string>();
+    const step = async (method: string, path: string, status: number, sent: string[], body?: unknown) => {
+      const response = await callApi(method, path, { cookie, body });
+      expect({ method, path, status: response.status }).toEqual({ method, path, status });
+      const requests = pluggyFakeRequests().map((request) => `${request.method} ${request.path}`);
+      expect({ method, path, sent: requests.slice(seen) }).toEqual({ method, path, sent });
+      seen = requests.length;
+      visited.add(`${method} ${path}`);
+      return status === 204 ? undefined : await response.json();
+    };
+    const pair = { client_id: credentials.clientId, client_secret: credentials.clientSecret };
+    const items = "/pluggy-connection/items";
+
+    await step("PUT", "/pluggy-connection", 200, ["POST /auth"], pair);
+    const added = await step(
+      "POST",
+      items,
+      201,
+      ["POST /auth", `GET /items/${first}`, `GET /accounts?itemId=${first}`, `GET /accounts?itemId=${first}&page=2`],
+      { item_id: first },
+    );
+    const { id } = added as { id: string };
+    await step(
+      "POST",
+      items,
+      409,
+      ["POST /auth", `GET /items/${copy}`, `GET /accounts?itemId=${copy}`, `GET /items/${first}`],
+      { item_id: copy },
+    );
+    await step("POST", items, 201, ["POST /auth", `GET /items/${needy}`], { item_id: needy });
+    await step("GET", "/pluggy-connection", 200, []);
+    const [notification] = (await step("GET", "/notifications", 200, [])) as { id: string }[];
+    await step("PATCH", `/notifications/${notification?.id}`, 200, [], { read: true });
+    await step("DELETE", `${items}/${id}`, 204, []);
+    await step("DELETE", "/pluggy-connection", 204, []);
+    await step("DELETE", "/data", 204, []);
+    expect([...visited].sort()).toEqual(
+      routes(id, notification?.id)
+        .map(([method, path]) => `${method} ${path}`)
+        .sort(),
+    );
   });
 });
