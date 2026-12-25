@@ -30,7 +30,8 @@ often a different agent with none of this conversation.
    a criterion.
 2. Ask every gray area before presenting the plan: a decision that is the user's, has more than one
    defensible answer, and is not settled by the code. An assumption never stands in for a question
-   to save one. Asking clarifies how, never whether to add a capability.
+   to save one, and neither does a catch-all: every documented value of an outside field the plan
+   branches on has a row in `## External values`. Asking clarifies how, never whether to add a capability.
 3. A capture, frame or live site that comes with the request binds unless the user called it
    inspiration. Only the user changes a binding source: a departure from it is asked, recorded as
    an `AD-NNN` in `.specs/STATE.md`, and listed in `## Differences from the source`.

@@ -118,6 +118,13 @@ Replay of a delivery is a no-op; a payload without a subscription id or a valid 
 6. IF the provider payload is missing a subscription id THEN the system SHALL return `422` and persist nothing
 7. IF a delivery carries no valid provider signature THEN the system SHALL return `401` and persist nothing
 
+## External values
+
+| Field | Value | Becomes | Settled by |
+| --- | --- | --- | --- |
+| charge status | `failed` | `Suspended` | criterion 1 |
+| charge status | `disputed` | unchanged, event recorded | default - criterion 2 - user: "leave disputes alone for now" |
+
 ## Out of scope
 
 | Excluded | Why |
