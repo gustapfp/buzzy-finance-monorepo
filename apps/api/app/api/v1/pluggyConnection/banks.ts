@@ -210,9 +210,11 @@ export const addBank = async (userId: string, body: BankAddRequestBody | undefin
     if (attempt.state === "needs_accounts") {
       toAdd.accounts = await readAccounts(session, itemId);
     } else {
-      for (const other of attempt.itemIds) {
-        toAdd.others.set(other, await pluggyGateway.readItem(session, other));
-      }
+      await Promise.all(
+        attempt.itemIds.map(async (other) => {
+          toAdd.others.set(other, await pluggyGateway.readItem(session, other));
+        }),
+      );
     }
   }
 };

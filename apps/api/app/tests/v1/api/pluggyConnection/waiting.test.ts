@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { pluggyFakeRequests } from "../utils";
+import { pluggyFakeRequests, waitUntil } from "../utils";
 import {
   CREDENTIALS_REFUSED,
   DOWN,
@@ -38,6 +38,12 @@ beforeEach(() => world.reset());
 
 const keyOf = ({ apiKey }: Credentials) => ({ status: 200, body: { apiKey } });
 
+const untilPluggyIsAsked = (path: string) =>
+  waitUntil(
+    () => pluggyFakeRequests().some((sent) => sent.path === path),
+    () => `Pluggy was never asked for ${path}`,
+  );
+
 // Starts the request, runs `meanwhile` once Pluggy has asked it to wait at `path`, and gives the request's answer.
 const answerAfter = async (
   request: () => Promise<Response>,
@@ -46,13 +52,7 @@ const answerAfter = async (
 ) => {
   let isAnswered = false;
   const answer = request().finally(() => (isAnswered = true));
-  const deadline = Date.now() + 5000;
-  while (!pluggyFakeRequests().some((sent) => sent.path === path)) {
-    if (Date.now() > deadline) {
-      throw new Error(`Pluggy was never asked for ${path}`);
-    }
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
+  await untilPluggyIsAsked(path);
   const { ok } = await meanwhile();
   expect({ ok, isAnswered }).toEqual({ ok: true, isAnswered: false });
   return await jsonOf(await answer);
@@ -159,9 +159,7 @@ describe("two first saves at once", () => {
       if (startsFirst === "refused") {
         world.pluggyAnswersAuth(refused, [WAIT_ONE_SECOND, SECRET_REFUSED]);
         const started = refusedSave();
-        while (pluggyFakeRequests().length === 0) {
-          await new Promise((resolve) => setTimeout(resolve, 10));
-        }
+        await untilPluggyIsAsked("/auth");
         meanwhile = () => started;
       }
 

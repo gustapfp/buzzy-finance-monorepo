@@ -19,3 +19,16 @@ test("a rollback that fails keeps the first error and discards the client", asyn
 
   expect(release.mock.calls).toEqual([[true]]);
 });
+
+test("a transaction that gets no connection is a 503 of the database", async () => {
+  const connect = jest.spyOn(DB_POOL, "connect") as unknown as jest.SpyInstance<Promise<PoolClient>>;
+  connect.mockRejectedValue(new Error("no connection"));
+  const work = jest.fn();
+  try {
+    await expect(DB.transaction(work)).rejects.toMatchObject({ name: "service_unavailable_error", status_code: 503 });
+  } finally {
+    connect.mockRestore();
+  }
+
+  expect(work).not.toHaveBeenCalled();
+});

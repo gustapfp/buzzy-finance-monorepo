@@ -5,6 +5,7 @@ import { once } from "node:events";
 import { createServer } from "node:net";
 import type { AddressInfo } from "node:net";
 import { API_ROOT } from "../pluggy/probeClient";
+import { waitUntil } from "../utils";
 
 const PRELOADS = ["tsx", "./app/tests/fakes/googleTokenEndpoint.mjs", "./app/tests/fakes/pluggyApi.mjs"];
 
@@ -17,7 +18,7 @@ const freePort = async (): Promise<number> => {
   return port;
 };
 
-const pause = () => new Promise((resolve) => setTimeout(resolve, 25));
+const START_LIMIT_MS = 30_000;
 
 // An API of the test's own, on a free port, whose output the test can read: the suite's API is silent.
 export class ApiProcess {
@@ -44,8 +45,15 @@ export class ApiProcess {
       { cwd: API_ROOT, env, stdio: ["ignore", "pipe", "pipe"] },
     );
     const api = new ApiProcess(child, origin);
-    while (api.exitCode === null && !(await api.answers())) {
-      await pause();
+    try {
+      await waitUntil(
+        async () => api.exitCode !== null || (await api.answers()),
+        () => `The API neither answered nor exited. Its output: ${api.output}`,
+        START_LIMIT_MS,
+      );
+    } catch (err) {
+      await api.stop();
+      throw err;
     }
     return api;
   }
@@ -54,9 +62,10 @@ export class ApiProcess {
   async outputSoFar(): Promise<string> {
     const mark = `/${randomUUID()}`;
     await fetch(`${this.origin}${mark}`);
-    while (!this.output.includes(mark)) {
-      await pause();
-    }
+    await waitUntil(
+      () => this.output.includes(mark),
+      () => `The API never logged the request for ${mark}`,
+    );
     return this.output;
   }
 

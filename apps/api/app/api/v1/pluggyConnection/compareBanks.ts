@@ -1,4 +1,4 @@
-import type { ComparableAccount, ComparedBank, FreshOutcome, SettleAnswer, StoredBank } from "./types";
+import type { ComparableAccount, ComparedBank, FreshOutcome, SettleDecision, StoredBank } from "./types";
 
 export const comparableAccounts = (accounts: ComparableAccount[]) =>
   accounts.filter(({ kind, number }) => kind !== "unknown" && number !== null && number !== "");
@@ -33,11 +33,7 @@ const standingOf = (bank: StoredBank, fresh: FreshOutcome | undefined): "alive" 
 const mayHoldHistory = (bank: StoredBank) => bank.accounts.length > 0 || bank.accounts_checked_at !== null;
 
 // `matches` are the banks that are the same bank as `bank`, the one added last first.
-export const settle = (
-  bank: StoredBank,
-  matches: StoredBank[],
-  comparedWith: ComparedBank[],
-): { answer: Exclude<SettleAnswer, "replaced"> } | { answer: "replaced"; older: StoredBank } => {
+export const settle = (bank: StoredBank, matches: StoredBank[], comparedWith: ComparedBank[]): SettleDecision => {
   const fresh = new Map(comparedWith.map(({ itemId, outcome }) => [itemId, outcome]));
   const standings = matches.map((match) => standingOf(match, fresh.get(match.id)));
   if (standings.includes("alive")) {

@@ -22,6 +22,7 @@ RETURNING id, revision;
 `;
 
 // Leaves the row when another save started after the one that created it: that save may still need it.
+// So two overlapping first saves that are both refused can leave an empty row, which reads as not connected.
 export const DELETE_UNUSED_CONNECTION_STATEMENT = `
 DELETE FROM pluggy_connections
 WHERE

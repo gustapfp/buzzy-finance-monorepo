@@ -1,12 +1,6 @@
-import type { ClientBase } from "pg";
 import notificationModel from "../notifications/model";
 import pluggyConnectionModel from "../pluggyConnection/model";
-
-export interface PersonalDataEraser {
-  deleteAllOfUser: (userId: string, client: ClientBase) => Promise<void>;
-  // The tables it empties, the ones below its root by ON DELETE CASCADE included.
-  tables: string[];
-}
+import type { PersonalDataEraser } from "./types";
 
 // They run in this order. A foreign key without cascade to a table here needs its own table emptied by an earlier entry.
 export const PERSONAL_DATA_ERASERS: PersonalDataEraser[] = [

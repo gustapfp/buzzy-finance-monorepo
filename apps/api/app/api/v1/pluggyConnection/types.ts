@@ -43,6 +43,8 @@ export interface AccountsToSettle {
 
 export type SettleAnswer = "repeated" | "unreadable" | "replaced" | "kept";
 
+export type SettleDecision = { answer: Exclude<SettleAnswer, "replaced"> } | { answer: "replaced"; older: StoredBank };
+
 export interface SettledAccounts {
   answer: SettleAnswer;
   // The row that is this bank afterwards.
