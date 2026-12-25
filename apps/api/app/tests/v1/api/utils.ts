@@ -449,3 +449,15 @@ export const categoryNamed = async (person: TestPerson, name: string): Promise<C
   }
   return category;
 };
+
+export const createdRecord = async <T extends { id: string }>(
+  person: TestPerson,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> => {
+  const response = await requestV1("POST", path, { cookie: person.cookie, body });
+  if (response.status !== 201) {
+    throw new Error(`could not create ${JSON.stringify(body)} on ${path}: ${response.status}`);
+  }
+  return (await response.json()) as T;
+};
