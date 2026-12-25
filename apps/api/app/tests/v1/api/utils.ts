@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "pg";
 import { randomUUID } from "crypto";
+import { createClient } from "infra/database/database";
 import type { LoginResponseBody } from "api/v1/session/types";
 
 const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
@@ -377,4 +378,57 @@ export const pluggyFakeRequests = (): PluggyFakeRequest[] => {
   }
   // An event of a request that an earlier state answered has no method: that request was already emptied.
   return [...requests.values()].filter((request): request is PluggyFakeRequest => request.method !== undefined);
+};
+
+export type TestPerson = { id: string; email: string; cookie: string };
+
+export const signInNewPerson = async (client: Client, username: string): Promise<TestPerson> => {
+  const credentials = { username, email: `${username}@test.com`, password: "SecurePass!123" };
+  await registerAndActivate(credentials);
+  const login = await loginUser(credentials);
+  if (login.status !== 200) {
+    throw new Error(`could not log in ${username}: ${login.status}`);
+  }
+  const user = await client.query("SELECT id FROM users WHERE email = $1", [credentials.email]);
+  return { id: user.rows[0].id, email: credentials.email, cookie: extractSessionCookie(login) };
+};
+
+export const requestV1 = async (method: string, path: string, { cookie, body }: { cookie?: string; body?: unknown }) =>
+  await fetch(`${process.env.BASE_URL}/api/v1${path}`, {
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+// Commits the insert only once `request` waits for it, so the request passes its own check and then meets the row
+// at the unique constraint. `client` watches from outside the transaction, whose view of pg_stat_activity is frozen.
+export const requestDuringInsert = async (
+  client: Client,
+  insert: { statement: string; values: unknown[] },
+  request: () => Promise<Response>,
+): Promise<Response> => {
+  const holder = createClient();
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    await holder.query(insert.statement, insert.values);
+    const answer = request();
+    for (let attempt = 0; ; attempt += 1) {
+      const waiting = await client.query("SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock'");
+      if (waiting.rows.length > 0) {
+        break;
+      }
+      if (attempt === 250) {
+        throw new Error("the request did not wait for the held insert");
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    await holder.query("COMMIT");
+    return await answer;
+  } finally {
+    await holder.end();
+  }
 };
