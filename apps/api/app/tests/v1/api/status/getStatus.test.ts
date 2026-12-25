@@ -1,5 +1,4 @@
 import { HealthCheck } from "api/v1/status/types";
-import { DB_POOL } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import { DatabaseStatusResponse } from "infra/types";
 
@@ -26,8 +25,6 @@ describe("GET Status", () => {
 
         expect(db.update_at).toBeTruthy();
         expect(new Date(db.update_at).toISOString()).toBe(db.update_at);
-        expect(DB_POOL.idleCount === 0);
-        expect(DB_POOL.totalCount === 0);
       });
     });
 
