@@ -184,3 +184,15 @@ WHERE
   AND categories.user_id = $2
   AND tags.archived_at IS NULL;
 `;
+
+export const DELETE_ALL_RULES_STATEMENT = `
+DELETE FROM classification_rules
+WHERE
+  user_id = $1;
+`;
+
+export const DELETE_ALL_CATEGORIES_STATEMENT = `
+DELETE FROM categories
+WHERE
+  user_id = $1;
+`;

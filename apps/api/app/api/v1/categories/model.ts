@@ -1,3 +1,4 @@
+import type { ClientBase } from "pg";
 import { DB } from "infra/database/database";
 import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
@@ -5,6 +6,8 @@ import {
   ARCHIVE_CATEGORY_STATEMENT,
   ARCHIVE_TAG_STATEMENT,
   COPY_STARTING_SET_STATEMENT,
+  DELETE_ALL_CATEGORIES_STATEMENT,
+  DELETE_ALL_RULES_STATEMENT,
   GET_ACTIVE_CATEGORY_BY_ORIGIN_KEY_STATEMENT,
   GET_CATEGORY_NAME_HOLDER_STATEMENT,
   GET_CATEGORY_STATEMENT,
@@ -244,6 +247,13 @@ const findActiveByOriginKey = async (userId: string, originKey: string): Promise
   return result.rows[0] ? { category_id: result.rows[0].id } : null;
 };
 
+// Rules go first, the order in which an edit of a rule takes its locks, so the two cannot wait for each other. The
+// etiquetas go with their categories, by the foreign key's cascade.
+const deleteAllOfUser = async (userId: string, client: ClientBase): Promise<void> => {
+  await client.query(DELETE_ALL_RULES_STATEMENT, [userId]);
+  await client.query(DELETE_ALL_CATEGORIES_STATEMENT, [userId]);
+};
+
 export const categoryModel = {
   ensureStartingSet,
   listCategories,
@@ -254,6 +264,7 @@ export const categoryModel = {
   updateTag,
   archiveTag,
   findActiveByOriginKey,
+  deleteAllOfUser,
 };
 
 export default categoryModel;
