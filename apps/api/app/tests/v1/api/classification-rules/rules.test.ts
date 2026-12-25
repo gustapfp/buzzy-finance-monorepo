@@ -114,6 +114,15 @@ describe("classification rules", () => {
     expect((await storedRule(newest?.id ?? "")).text).toBe("b".repeat(100));
   });
 
+  test("a rule text typed with separate accents counts and is stored composed", async () => {
+    const response = await create({ text: "ã".repeat(100).normalize("NFD"), category_id: food.id });
+
+    expect(response.status).toBe(201);
+    const body = (await response.json()) as RuleResponseBody;
+    expect(body.text).toBe("ã".repeat(100).normalize("NFC"));
+    expect((await storedRule(body.id)).text).toBe(body.text);
+  });
+
   test("a rule text already in use answers 409 conflict_error on create and on edit", async () => {
     const ifood = await createdRule({ text: "ifood", category_id: food.id });
     await createdRule({ text: "Pão de açúcar", category_id: food.id });

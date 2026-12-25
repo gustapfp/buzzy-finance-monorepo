@@ -97,6 +97,19 @@ describe("POST /api/v1/categories", () => {
     expect((await storedCategory(petsBody.id)).name).toBe("Pets da casa");
   });
 
+  test("a category name typed with separate accents counts and is stored composed", async () => {
+    const typed = "ã".repeat(40).normalize("NFD");
+    expect(typed).toHaveLength(80);
+
+    const response = await create({ name: typed, kind: "expense" });
+    const body = await bodyOf(response);
+
+    expect(response.status).toBe(201);
+    expect(body.name).toBe("ã".repeat(40).normalize("NFC"));
+    expect((await storedCategory(body.id)).name).toBe(body.name);
+    await expectRefusal(await create({ name: `${typed}a`, kind: "expense" }), 422, "validation_error", "name");
+  });
+
   test("a missing or unknown kind answers 422 naming kind and saves nothing", async () => {
     await listCategories(alice);
     for (const kind of [undefined, "saving", "Expense", null]) {

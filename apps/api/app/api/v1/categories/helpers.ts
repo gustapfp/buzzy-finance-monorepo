@@ -14,16 +14,16 @@ import type {
   TagResponseBody,
 } from "./types";
 
-// Postgres refuses a NUL in text, so it counts as a blank.
-export const collapseSpaces = (value: string): string => value.replaceAll("\0", " ").trim().replace(/\s+/g, " ");
+// Postgres refuses a NUL in text, so it counts as a blank. Some systems send "ã" as two characters; composed, it is one.
+export const collapseSpaces = (value: string): string =>
+  value.normalize("NFC").replaceAll("\0", " ").trim().replace(/\s+/g, " ");
 
 export const comparisonKey = (value: string): string =>
   collapseSpaces(
     value
       .toLowerCase()
       .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, "")
-      .normalize("NFC"),
+      .replace(/[\u0300-\u036f]/g, ""),
   );
 
 // The text as it is stored, or undefined when it is not a text of `min` to `max` characters. The minimum counts the
