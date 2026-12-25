@@ -70,6 +70,8 @@ export interface BankToAdd {
   // Pluggy's id of the item.
   itemId: string;
   item: ReadableItem;
+  // When the bank was removed, as it was before Pluggy was asked: null for a live bank, undefined for one never added.
+  removedAtStart: Date | null | undefined;
   accounts?: PluggyAccount[];
   // The other banks read again on the way, by Pluggy's id of the item.
   others: Map<string, ReadItemResult>;

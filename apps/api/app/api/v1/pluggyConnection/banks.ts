@@ -17,6 +17,7 @@ import notificationModel from "../notifications/model";
 import { banksOf, writeBank } from "./bankRows";
 import { isSameBank, isStoredHealthy } from "./compareBanks";
 import {
+  GET_REMOVAL_OF_ITEM_STATEMENT,
   LIST_BANKS_STATEMENT,
   LOCK_UNCHANGED_CONNECTION_STATEMENT,
   MARK_BANK_NEEDS_ATTENTION_STATEMENT,
@@ -146,10 +147,13 @@ const noteFreshHealth = async (
 
 // Saves the bank, or answers what Pluggy still has to be asked before it can: a transaction never waits on Pluggy.
 const tryToAdd = async (toAdd: BankToAdd, client: ClientBase): Promise<AddAttempt> => {
-  const { userId, connection, itemId, item, accounts, others } = toAdd;
+  const { userId, connection, itemId, item, removedAtStart, accounts, others } = toAdd;
   await lockUnchanged(connection, client);
   const banks = await banksOf(connection.id, client);
   const known = banks.find((bank) => bank.pluggy_item_id === itemId);
+  if (known?.removed_at && known.removed_at.getTime() !== removedAtStart?.getTime()) {
+    throw new PluggyConnectionChangedError();
+  }
   const isLive = known !== undefined && known.removed_at === null;
   const mustCompare = item.outcome === "healthy" && !(isLive && known.accounts_checked_at !== null);
   if (mustCompare && accounts === undefined) {
@@ -190,9 +194,11 @@ export const addBank = async (userId: string, body: BankAddRequestBody | undefin
   if (!connection) {
     throw new PluggyNotConnectedError();
   }
+  const atStart = await DB.query(GET_REMOVAL_OF_ITEM_STATEMENT, [connection.id, itemId]);
+  const removedAtStart: Bank["removed_at"] | undefined = atStart.rows[0]?.removed_at;
   const session = await openSession(userId, connection);
   const item = await readItem(session, itemId);
-  const toAdd: BankToAdd = { userId, connection, itemId, item, others: new Map() };
+  const toAdd: BankToAdd = { userId, connection, itemId, item, removedAtStart, others: new Map() };
   for (;;) {
     const attempt = await DB.transaction((client) => tryToAdd(toAdd, client));
     if (attempt.state === "added") {

@@ -177,6 +177,7 @@ test("C125 a body that is not JSON is a 400 and no piece of it comes back or is 
     for (const origin of [tracing.origin, process.env.BASE_URL]) {
       const response = await callApi("PUT", "/pluggy-connection", { cookie, body, origin });
       expect(response.status).toBe(400);
+      expect(response.headers.get("content-type")).toContain("text/html");
       expectNoPieceOf(credentials.clientSecret, await response.text());
     }
   }

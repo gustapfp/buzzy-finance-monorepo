@@ -1,7 +1,7 @@
+import { STATUS_CODES } from "node:http";
 import { NextFunction, Request, Response } from "express";
 import { BaseError } from "infra/errors/BaseError";
 import { InternalServerError } from "infra/errors/InternalServerError";
-import { InvalidRequestError } from "infra/errors/InvalidRequestError";
 import { MethodNotAllowed } from "infra/errors/MethodNotAllowed";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import { asRecord } from "infra/utils";
@@ -22,12 +22,10 @@ export const handleUnexpectedError = async (error: unknown, response: Response) 
   return response.status(unexpectedError.status_code).json(unexpectedError);
 };
 
-// A request Express could not read, such as a body that is not JSON. Its own handler would print the error and send it
-// back, and the parser's message quotes a piece of the body.
-export const refuseUnreadableRequest = (error: unknown, _request: Request, response: Response, next: NextFunction) => {
+// Express's own handler prints the error of a request it could not read and, outside production, sends it back. The
+// parser's message quotes a piece of the body, so that handler gets an error with the same status and nothing else.
+export const hideUnreadableBody = (error: unknown, _request: Request, _response: Response, next: NextFunction) => {
   const { status } = asRecord(error);
-  if (response.headersSent || typeof status !== "number" || status < 400 || status >= 500) {
-    return next(error);
-  }
-  return response.status(status).json(new InvalidRequestError(status));
+  const isUnreadable = typeof status === "number" && status >= 400 && status < 500;
+  next(isUnreadable ? Object.assign(new Error(STATUS_CODES[status]), { status }) : error);
 };

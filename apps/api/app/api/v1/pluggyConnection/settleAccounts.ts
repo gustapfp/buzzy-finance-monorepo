@@ -41,6 +41,10 @@ export const settleAccounts = async (
       client,
     );
     await storeAccounts(id, accounts, client);
+    await retireBanks(
+      matches.map((match) => match.id).filter((matchId) => matchId !== id),
+      client,
+    );
     return { answer: "replaced", id };
   }
   return { answer: decision.answer, id: itemId };

@@ -8,19 +8,26 @@ WHERE
 `;
 
 // A first save needs a row to notice what happens while it waits on Pluggy: "delete my data" removes the row and a
-// disconnect raises its revision.
+// disconnect raises its revision. Until the first save ends, `updated_at` tells whether another save started too.
 export const START_SAVE_STATEMENT = `
 INSERT INTO pluggy_connections (user_id)
 VALUES ($1)
-ON CONFLICT (user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+ON CONFLICT (user_id) DO UPDATE
+SET
+  updated_at = CASE
+    WHEN pluggy_connections.revision = 0 THEN now()
+    ELSE pluggy_connections.updated_at
+  END
 RETURNING id, revision;
 `;
 
+// Leaves the row when another save started after the one that created it: that save may still need it.
 export const DELETE_UNUSED_CONNECTION_STATEMENT = `
 DELETE FROM pluggy_connections
 WHERE
   id = $1
-  AND revision = 0;
+  AND revision = 0
+  AND updated_at = created_at;
 `;
 
 export const SAVE_CREDENTIALS_STATEMENT = `
@@ -66,6 +73,14 @@ WHERE
   pluggy_connections.user_id = $1
   AND pluggy_items.removed_at IS NULL
 ORDER BY pluggy_items.created_at, pluggy_items.id;
+`;
+
+export const GET_REMOVAL_OF_ITEM_STATEMENT = `
+SELECT removed_at
+FROM pluggy_items
+WHERE
+  connection_id = $1
+  AND pluggy_item_id = $2;
 `;
 
 export const INSERT_BANK_STATEMENT = `

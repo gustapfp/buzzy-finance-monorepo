@@ -285,6 +285,24 @@ describe("a new item of a bank that is gone", () => {
   });
 });
 
+test("C142 a new item that is two older banks leaves one live bank", async () => {
+  const [x, y] = [checking(), savings()];
+  const a = await addBank([x]);
+  const b = await addBank([y]);
+  await makeNeedy(a.id);
+  await makeNeedy(b.id);
+  const itemId = atPluggy([x, y]);
+
+  expect(await addAgain(itemId)).toMatchObject({ status: 201, body: { id: b.id, pluggy_item_id: itemId } });
+  expect((await rowOf(a.id)).removed_at).not.toBeNull();
+
+  for (const old of [a, b]) {
+    pluggyNowSays(old.itemId, UPDATED, [x, y]);
+    expect(await addAgain(old.itemId)).toMatchObject(REPEATED);
+    expect((await listed()).map(({ id }) => id)).toEqual([b.id]);
+  }
+});
+
 describe("a bank whose accounts wait to be compared", () => {
   test("C75 a bank saved before its accounts can be read waits to be compared", async () => {
     const fresh = await addBank([checking()], UPDATING);

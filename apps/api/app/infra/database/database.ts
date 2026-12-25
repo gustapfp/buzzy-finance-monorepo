@@ -77,19 +77,25 @@ const query = async (statement: string, values: any[]): Promise<QueryResult<any>
 
 const transaction = async <T>(work: (client: PoolClient) => Promise<T>): Promise<T> => {
   const client = await DB_POOL.connect();
+  let isBroken = false;
   try {
     await client.query("BEGIN");
     const result = await work(client);
     await client.query("COMMIT");
     return result;
   } catch (err) {
-    await client.query("ROLLBACK");
     if (!(err instanceof BaseError)) {
       logger.error(err, "Unable to finish the transaction");
     }
+    try {
+      await client.query("ROLLBACK");
+    } catch (rollbackError) {
+      isBroken = true;
+      logger.error(rollbackError, "Unable to roll the transaction back");
+    }
     throw err;
   } finally {
-    client.release();
+    client.release(isBroken);
   }
 };
 

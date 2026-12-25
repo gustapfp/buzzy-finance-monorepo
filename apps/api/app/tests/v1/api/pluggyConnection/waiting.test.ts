@@ -13,11 +13,13 @@ import {
   itemAnswer,
   jsonOf,
   newCredentials,
+  remove,
   save,
 } from "./support";
 import type { Credentials } from "./support";
 
-const WAIT_ONE_SECOND = { status: 429, headers: { "Retry-After": "1" }, body: {} };
+const waitFor = (seconds: number) => ({ status: 429, headers: { "Retry-After": String(seconds) }, body: {} });
+const WAIT_ONE_SECOND = waitFor(1);
 const CHANGED = {
   status: 409,
   body: {
@@ -37,7 +39,11 @@ beforeEach(() => world.reset());
 const keyOf = ({ apiKey }: Credentials) => ({ status: 200, body: { apiKey } });
 
 // Starts the request, runs `meanwhile` once Pluggy has asked it to wait at `path`, and gives the request's answer.
-const answerAfter = async (request: () => Promise<Response>, path: string, meanwhile: () => Promise<Response>) => {
+const answerAfter = async (
+  request: () => Promise<Response>,
+  path: string,
+  meanwhile: () => Promise<{ ok: boolean }>,
+) => {
   let isAnswered = false;
   const answer = request().finally(() => (isAnswered = true));
   const deadline = Date.now() + 5000;
@@ -142,7 +148,55 @@ describe("a save that waited on Pluggy", () => {
   });
 });
 
+describe("two first saves at once", () => {
+  test("C141 a refused save never makes another first save fail", async () => {
+    for (const startsFirst of ["accepted", "refused"]) {
+      await world.reset();
+      const [accepted, refused] = [newCredentials(), newCredentials()];
+      world.pluggyAnswersAuth(accepted, [waitFor(2), keyOf(accepted)]);
+      const refusedSave = async () => ({ ok: (await save(world.ana, refused)).status === 422 });
+      let meanwhile = refusedSave;
+      if (startsFirst === "refused") {
+        world.pluggyAnswersAuth(refused, [WAIT_ONE_SECOND, SECRET_REFUSED]);
+        const started = refusedSave();
+        while (pluggyFakeRequests().length === 0) {
+          await new Promise((resolve) => setTimeout(resolve, 10));
+        }
+        meanwhile = () => started;
+      }
+
+      const { status } = await answerAfter(() => save(world.ana, accepted), "/auth", meanwhile);
+
+      expect({ startsFirst, status }).toEqual({ startsFirst, status: 200 });
+      expect((await connectionOf(world.ana)).body.client_id).toBe(accepted.clientId);
+    }
+  });
+});
+
 describe("an add that waited on Pluggy", () => {
+  test("C140 a removal beats an add of the same bank that was waiting", async () => {
+    const credentials = await world.connect(world.ana);
+    const { itemId, id } = await world.addBank(world.ana, credentials);
+    world.pluggyHasItem(credentials, itemId, [WAIT_ONE_SECOND, itemAnswer("UPDATED")]);
+
+    const answer = await answerAfter(
+      () => add(world.ana, itemId),
+      `/items/${itemId}`,
+      () => remove(world.ana, id),
+    );
+
+    expect(answer).toEqual(CHANGED);
+    expect((await connectionOf(world.ana)).body.items).toEqual([]);
+  });
+
+  test("removing another bank does not stop an add that was waiting", async () => {
+    const credentials = await world.connect(world.ana);
+    const { id } = await world.addBank(world.ana, credentials);
+    const { path, request } = addThatWaits(credentials);
+
+    expect((await answerAfter(request, path, () => remove(world.ana, id))).status).toBe(201);
+  });
+
   test("C122 delete my data beats an add that was waiting", async () => {
     const { path, request } = addThatWaits(await world.connect(world.ana));
 
