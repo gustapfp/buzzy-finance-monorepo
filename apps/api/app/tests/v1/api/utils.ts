@@ -7,6 +7,7 @@ import { promisify } from "node:util";
 import { Client } from "pg";
 import { randomUUID } from "crypto";
 import { createClient } from "infra/database/database";
+import type { CategoryResponseBody } from "api/v1/categories/types";
 import type { LoginResponseBody } from "api/v1/session/types";
 
 const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
@@ -431,4 +432,20 @@ export const requestDuringInsert = async (
   } finally {
     await holder.end();
   }
+};
+
+export const listCategories = async (person: TestPerson, query = ""): Promise<CategoryResponseBody[]> => {
+  const response = await requestV1("GET", `/categories${query}`, { cookie: person.cookie });
+  if (response.status !== 200) {
+    throw new Error(`could not list the categories: ${response.status}`);
+  }
+  return (await response.json()) as CategoryResponseBody[];
+};
+
+export const categoryNamed = async (person: TestPerson, name: string): Promise<CategoryResponseBody> => {
+  const category = (await listCategories(person, "?archived=include")).find((candidate) => candidate.name === name);
+  if (!category) {
+    throw new Error(`no category named ${name}`);
+  }
+  return category;
 };

@@ -1,17 +1,19 @@
 import { Client } from "pg";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
-import type { CategoryResponseBody } from "api/v1/categories/types";
-import { applyMigrations, cleanDatabase, ISO_TIMESTAMP, requestV1, signInNewPerson, TestPerson } from "../utils";
+import { randomUUID } from "node:crypto";
+import {
+  applyMigrations,
+  cleanDatabase,
+  ISO_TIMESTAMP,
+  listCategories,
+  requestV1,
+  signInNewPerson,
+  TestPerson,
+} from "../utils";
 
 let client: Client;
 let alice: TestPerson;
-
-const listCategories = async (person: TestPerson): Promise<CategoryResponseBody[]> => {
-  const response = await requestV1("GET", "/categories", { cookie: person.cookie });
-  expect(response.status).toBe(200);
-  return (await response.json()) as CategoryResponseBody[];
-};
 
 const storedCategories = async (person: TestPerson) =>
   (await client.query("SELECT * FROM categories WHERE user_id = $1", [person.id])).rows;
@@ -171,5 +173,67 @@ describe("Buzzy's starting set", () => {
     await client.query("DROP TRIGGER refuse_investimentos ON categories");
 
     expect(await listCategories(alice)).toHaveLength(23);
+  });
+
+  test("água created by hand lists before Alimentação", async () => {
+    const created = await requestV1("POST", "/categories", {
+      cookie: alice.cookie,
+      body: { name: "água", kind: "expense" },
+    });
+    expect(created.status).toBe(201);
+
+    const names = (await listCategories(alice)).map((category) => category.name);
+    expect(names.slice(0, 2)).toEqual(["água", "Alimentação"]);
+  });
+
+  test("a first call that creates a category finds the set already copied", async () => {
+    const created = await requestV1("POST", "/categories", {
+      cookie: alice.cookie,
+      body: { name: "Pets", kind: "expense" },
+    });
+    expect(created.status).toBe(201);
+    expect(await listCategories(alice)).toHaveLength(24);
+
+    const bob = await signInNewPerson(client, "bob");
+    const refused = await requestV1("POST", "/categories", {
+      cookie: bob.cookie,
+      body: { name: "Lazer", kind: "expense" },
+    });
+    expect(refused.status).toBe(409);
+    expect(await refused.json()).toMatchObject({ name: "conflict_error" });
+    expect(await listCategories(bob)).toHaveLength(23);
+  });
+
+  test("a first call that ends in 404 leaves the 23 categories copied", async () => {
+    const response = await requestV1("PATCH", `/categories/${randomUUID()}`, {
+      cookie: alice.cookie,
+      body: { name: "X" },
+    });
+
+    expect(response.status).toBe(404);
+    expect(await storedCategories(alice)).toHaveLength(23);
+  });
+
+  test("a person whose categories are archived does not get the set again", async () => {
+    const archivable = (await listCategories(alice)).filter((category) => category.kind !== "transfer");
+    expect(archivable).toHaveLength(20);
+    for (const category of archivable) {
+      const response = await requestV1("DELETE", `/categories/${category.id}`, { cookie: alice.cookie });
+      expect(response.status).toBe(204);
+    }
+
+    expect((await listCategories(alice)).map((category) => category.kind)).toEqual([
+      "transfer",
+      "transfer",
+      "transfer",
+    ]);
+    expect(await storedCategories(alice)).toHaveLength(23);
+
+    await client.query("UPDATE categories SET archived_at = COALESCE(archived_at, now()) WHERE user_id = $1", [
+      alice.id,
+    ]);
+
+    expect(await listCategories(alice)).toEqual([]);
+    expect(await storedCategories(alice)).toHaveLength(23);
   });
 });

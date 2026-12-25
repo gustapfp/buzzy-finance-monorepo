@@ -1,4 +1,4 @@
-import type { StartingCategory } from "./types";
+import type { CategoryKind, StartingCategory } from "./types";
 
 // A key is stored in people's rows and mapped from Pluggy's categories: once shipped it is never renamed or reused.
 export const STARTING_SET: StartingCategory[] = [
@@ -53,4 +53,64 @@ WHERE
 ORDER BY
   kind COLLATE "C",
   name_key COLLATE "C";
+`;
+
+export const CATEGORY_KINDS: CategoryKind[] = ["expense", "income", "transfer"];
+
+export const NAME_MAX_LENGTH = 40;
+
+export const GET_CATEGORY_STATEMENT = `
+SELECT *
+FROM categories
+WHERE
+  id = $1
+  AND user_id = $2;
+`;
+
+export const GET_CATEGORY_NAME_HOLDER_STATEMENT = `
+SELECT archived_at
+FROM categories
+WHERE
+  user_id = $1
+  AND name_key = $2
+  AND id IS DISTINCT FROM $3;
+`;
+
+export const INSERT_CATEGORY_STATEMENT = `
+INSERT INTO categories (user_id, name, name_key, kind)
+VALUES ($1, $2, $3, $4)
+RETURNING *;
+`;
+
+export const UPDATE_CATEGORY_STATEMENT = `
+UPDATE categories
+SET
+  name = COALESCE($3, name),
+  name_key = COALESCE($4, name_key),
+  archived_at = CASE WHEN $5 THEN NULL ELSE archived_at END,
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND user_id = $2
+RETURNING *;
+`;
+
+export const ARCHIVE_CATEGORY_STATEMENT = `
+UPDATE categories
+SET
+  archived_at = timezone('utc', now()),
+  updated_at = timezone('utc', now())
+WHERE
+  id = $1
+  AND user_id = $2
+  AND archived_at IS NULL;
+`;
+
+export const GET_ACTIVE_CATEGORY_BY_ORIGIN_KEY_STATEMENT = `
+SELECT id
+FROM categories
+WHERE
+  user_id = $1
+  AND origin_key = $2
+  AND archived_at IS NULL;
 `;
