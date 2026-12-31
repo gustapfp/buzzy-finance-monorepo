@@ -1,3 +1,4 @@
+import categoryModel from "../categories/model";
 import notificationModel from "../notifications/model";
 import pluggyConnectionModel from "../pluggyConnection/model";
 import type { PersonalDataEraser } from "./types";
@@ -9,6 +10,7 @@ export const PERSONAL_DATA_ERASERS: PersonalDataEraser[] = [
     tables: ["pluggy_connections", "pluggy_items", "pluggy_item_accounts"],
   },
   { deleteAllOfUser: notificationModel.deleteAllOfUser, tables: ["notifications"] },
+  { deleteAllOfUser: categoryModel.deleteAllOfUser, tables: ["categories", "tags", "classification_rules"] },
 ];
 
 export const ERASED_TABLES = PERSONAL_DATA_ERASERS.flatMap(({ tables }) => tables);

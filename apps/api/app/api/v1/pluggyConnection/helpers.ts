@@ -11,7 +11,7 @@ export const credentialsFrom = (body: PluggyConnectionSaveRequestBody | undefine
   if (isUuid(clientId) && secretIsValid) {
     return { clientId, clientSecret };
   }
-  throw new InvalidFieldsError([
+  throw new InvalidFieldsError(null, [
     ...(isUuid(clientId) ? [] : ["client_id"]),
     ...(secretIsValid ? [] : ["client_secret"]),
   ]);
@@ -20,7 +20,7 @@ export const credentialsFrom = (body: PluggyConnectionSaveRequestBody | undefine
 export const itemIdFrom = (body: BankAddRequestBody | undefined): string => {
   const { item_id: itemId } = asRecord(body);
   if (!isUuid(itemId)) {
-    throw new InvalidFieldsError(["item_id"]);
+    throw new InvalidFieldsError(null, ["item_id"]);
   }
   return itemId.toLowerCase();
 };

@@ -3,8 +3,8 @@ import { randomUUID } from "node:crypto";
 import { createClient } from "infra/database/database";
 import { waitForServices } from "infra/scripts/waitForServices";
 import { accountsPage, newKey, newSecret } from "../pluggy/probeClient";
-import { applyMigrations, callApi, cleanDatabase, setPluggyFake, signInPerson } from "../utils";
-import type { PluggyFakeAnswer, PluggyFakeState, SignedInPerson } from "../utils";
+import { applyMigrations, callApi, cleanDatabase, setPluggyFake, signInNewPerson } from "../utils";
+import type { PluggyFakeAnswer, PluggyFakeState, TestPerson } from "../utils";
 
 export const BOTH_PERMISSIONS = ["create:session:own", "create:pluggy_connection:own"];
 export const UNREACHABLE = {
@@ -47,10 +47,10 @@ export const jsonOf = async (response: Response) => ({
 // The database, three people whose sessions last for the whole file, and what the Pluggy fake answers them.
 export class World {
   client!: Client;
-  ana!: SignedInPerson;
-  bob!: SignedInPerson;
+  ana!: TestPerson;
+  bob!: TestPerson;
   // Signed in without the permission to connect.
-  carla!: SignedInPerson;
+  carla!: TestPerson;
   private clients: PluggyFakeState["clients"] = {};
 
   async open() {
@@ -59,14 +59,16 @@ export class World {
     await this.client.connect();
     await cleanDatabase(this.client);
     await applyMigrations();
-    this.ana = await signInPerson(this.client, "ana");
-    this.bob = await signInPerson(this.client, "bob");
-    this.carla = await signInPerson(this.client, "carla");
+    this.ana = await signInNewPerson(this.client, "ana");
+    this.bob = await signInNewPerson(this.client, "bob");
+    this.carla = await signInNewPerson(this.client, "carla");
   }
 
   async reset() {
     await this.client.query("DELETE FROM pluggy_connections");
     await this.client.query("DELETE FROM notifications");
+    await this.client.query("DELETE FROM classification_rules");
+    await this.client.query("DELETE FROM categories");
     await this.client.query("DELETE FROM users WHERE id <> ALL($1)", [[this.ana.id, this.bob.id, this.carla.id]]);
     await this.setPermissions(this.ana, BOTH_PERMISSIONS);
     await this.setPermissions(this.carla, ["create:session:own"]);
@@ -78,7 +80,7 @@ export class World {
     await this.client.end();
   }
 
-  async setPermissions(person: SignedInPerson, permissions: string[]) {
+  async setPermissions(person: TestPerson, permissions: string[]) {
     await this.client.query("UPDATE users SET permission = $2 WHERE id = $1", [person.id, permissions]);
   }
 
@@ -111,7 +113,7 @@ export class World {
     this.publish();
   }
 
-  async connect(person: SignedInPerson): Promise<Credentials> {
+  async connect(person: TestPerson): Promise<Credentials> {
     const credentials = newCredentials();
     this.pluggyAccepts(credentials);
     const response = await save(person, credentials);
@@ -122,7 +124,7 @@ export class World {
 
   // The requests of the add itself are what `pluggyFakeRequests` then lists.
   async addBank(
-    person: SignedInPerson,
+    person: TestPerson,
     credentials: Credentials,
     { item = itemAnswer("UPDATED"), accounts = [] }: NewBank = {},
   ) {
@@ -133,7 +135,7 @@ export class World {
     return { itemId, id: String(body.id), status };
   }
 
-  async bankRows(person: SignedInPerson) {
+  async bankRows(person: TestPerson) {
     const { rows } = await this.client.query(
       `SELECT pluggy_items.*
       FROM pluggy_items
@@ -145,12 +147,12 @@ export class World {
     return rows;
   }
 
-  async connectionRow(person: SignedInPerson) {
+  async connectionRow(person: TestPerson) {
     const { rows } = await this.client.query("SELECT * FROM pluggy_connections WHERE user_id = $1", [person.id]);
     return rows[0];
   }
 
-  async updateConnection(person: SignedInPerson, column: string, value: unknown) {
+  async updateConnection(person: TestPerson, column: string, value: unknown) {
     await this.client.query(`UPDATE pluggy_connections SET ${column} = $2 WHERE user_id = $1`, [person.id, value]);
   }
 
@@ -161,7 +163,7 @@ export class World {
 }
 
 export const save = async (
-  { cookie }: SignedInPerson,
+  { cookie }: TestPerson,
   { clientId, clientSecret }: Omit<Credentials, "apiKey">,
   origin?: string,
 ) =>
@@ -171,18 +173,17 @@ export const save = async (
     origin,
   });
 
-export const add = async ({ cookie }: SignedInPerson, itemId: string, origin?: string) =>
+export const add = async ({ cookie }: TestPerson, itemId: string, origin?: string) =>
   await callApi("POST", "/pluggy-connection/items", { cookie, body: { item_id: itemId }, origin });
 
-export const remove = async ({ cookie }: SignedInPerson, id: string) =>
+export const remove = async ({ cookie }: TestPerson, id: string) =>
   await callApi("DELETE", `/pluggy-connection/items/${id}`, { cookie });
 
-export const disconnect = async ({ cookie }: SignedInPerson) =>
-  await callApi("DELETE", "/pluggy-connection", { cookie });
+export const disconnect = async ({ cookie }: TestPerson) => await callApi("DELETE", "/pluggy-connection", { cookie });
 
-export const deleteMyData = async ({ cookie }: SignedInPerson) => await callApi("DELETE", "/data", { cookie });
+export const deleteMyData = async ({ cookie }: TestPerson) => await callApi("DELETE", "/data", { cookie });
 
-export const connectionOf = async ({ cookie }: SignedInPerson) =>
+export const connectionOf = async ({ cookie }: TestPerson) =>
   await jsonOf(await callApi("GET", "/pluggy-connection", { cookie }));
 
 const WINDOW = 8;

@@ -1,11 +1,21 @@
+import type { CategoryResponseBody } from "api/v1/categories/types";
 import { ERASED_TABLES, KEPT_TABLES, PERSONAL_DATA_ERASERS } from "api/v1/data/consts";
+import { createClient } from "infra/database/database";
 import { newAccount } from "../pluggy/probeClient";
 import { World, connectionOf, deleteMyData, itemAnswer, remove, save } from "../pluggyConnection/support";
-import { callApi } from "../utils";
-import type { SignedInPerson } from "../utils";
+import { callApi, createdRecord, listCategories, requestV1, untilWaitingForALock } from "../utils";
+import type { TestPerson } from "../utils";
 
 const NOTHING = { client_id: null, attention_reason: null, items: [] };
-const FOUR_TABLES = ["pluggy_connections", "pluggy_items", "pluggy_item_accounts", "notifications"];
+const SEVEN_TABLES = [
+  "pluggy_connections",
+  "pluggy_items",
+  "pluggy_item_accounts",
+  "notifications",
+  "categories",
+  "tags",
+  "classification_rules",
+];
 
 const world = new World();
 
@@ -13,19 +23,25 @@ beforeAll(() => world.open());
 afterAll(() => world.close());
 beforeEach(() => world.reset());
 
-const notificationsOf = async ({ cookie }: SignedInPerson) =>
+const notificationsOf = async ({ cookie }: TestPerson) =>
   (await (await callApi("GET", "/notifications", { cookie })).json()) as { id: string }[];
 
-// A connection, a bank with an account, and a notification about a second bank.
-const fill = async (person: SignedInPerson) => {
+const pets = { name: "Pets", kind: "expense" };
+
+// A connection, a bank with an account, a notification about a second bank, and a category of the person's own with an
+// etiqueta and a rule, beside the 23 it starts with.
+const fill = async (person: TestPerson) => {
   const credentials = await world.connect(person);
   const bank = await world.addBank(person, credentials, { accounts: [newAccount("CHECKING_ACCOUNT")] });
   await world.addBank(person, credentials, { item: itemAnswer("WAITING_USER_INPUT") });
   expect(await notificationsOf(person)).toHaveLength(1);
+  const category = await createdRecord<CategoryResponseBody>(person, "/categories", pets);
+  const tag = await createdRecord(person, `/categories/${category.id}/tags`, { name: "Vet" });
+  await createdRecord(person, "/classification-rules", { text: "petz", category_id: category.id, tag_id: tag.id });
   return { credentials, bank };
 };
 
-const rowsOf = async ({ id }: SignedInPerson) => {
+const rowsOf = async ({ id }: TestPerson) => {
   const select = async (sql: string) => (await world.client.query(sql, [id])).rows;
   return {
     connections: await select("SELECT * FROM pluggy_connections WHERE user_id = $1"),
@@ -40,6 +56,11 @@ const rowsOf = async ({ id }: SignedInPerson) => {
       WHERE user_id = $1 ORDER BY item_id, kind, number`,
     ),
     notifications: await select("SELECT * FROM notifications WHERE user_id = $1 ORDER BY id"),
+    categories: await select("SELECT * FROM categories WHERE user_id = $1 ORDER BY id"),
+    tags: await select(
+      "SELECT tags.* FROM tags JOIN categories ON categories.id = category_id WHERE user_id = $1 ORDER BY tags.id",
+    ),
+    rules: await select("SELECT * FROM classification_rules WHERE user_id = $1 ORDER BY id"),
   };
 };
 
@@ -123,7 +144,7 @@ describe("DELETE /api/v1/data", () => {
     await fill(world.ana);
     await fill(world.bob);
     const before = await rowsOf(world.bob);
-    expect(Object.values(before).map(({ length }) => length)).toEqual([1, 2, 1, 1]);
+    expect(Object.values(before).map(({ length }) => length)).toEqual([1, 2, 1, 1, 24, 1, 1]);
 
     expect((await deleteMyData(world.ana)).status).toBe(204);
 
@@ -133,17 +154,97 @@ describe("DELETE /api/v1/data", () => {
   test("C118 delete my data is all or nothing", async () => {
     await fill(world.ana);
     const before = await rowsOf(world.ana);
-    await world.client.query(`
-      CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$;
-      CREATE TRIGGER refuse_delete BEFORE DELETE ON notifications FOR EACH ROW EXECUTE FUNCTION refuse_delete();
-    `);
+    await world.client.query(
+      "CREATE FUNCTION refuse_delete() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'refused'; END $$",
+    );
     try {
-      expect((await deleteMyData(world.ana)).status).toBe(500);
+      for (const table of ["notifications", "categories"]) {
+        await world.client.query(
+          `CREATE TRIGGER refuse_delete BEFORE DELETE ON ${table} FOR EACH ROW EXECUTE FUNCTION refuse_delete()`,
+        );
+        expect((await deleteMyData(world.ana)).status).toBe(503);
+        expect(await rowsOf(world.ana)).toEqual(before);
+        await world.client.query(`DROP TRIGGER refuse_delete ON ${table}`);
+      }
     } finally {
       await world.client.query("DROP FUNCTION refuse_delete CASCADE");
     }
+  });
 
-    expect(await rowsOf(world.ana)).toEqual(before);
+  test("C143 categories, etiquetas and rules go, and the next read gives the 23 starting ones again", async () => {
+    await fill(world.ana);
+    const { categories, tags, rules } = await rowsOf(world.ana);
+    expect([categories, tags, rules].map(({ length }) => length)).toEqual([24, 1, 1]);
+
+    expect((await deleteMyData(world.ana)).status).toBe(204);
+
+    const left = await rowsOf(world.ana);
+    expect([left.categories, left.tags, left.rules]).toEqual([[], [], []]);
+    expect(await world.count("tags")).toBe(0);
+    const fresh = await listCategories(world.ana, "?archived=include");
+    expect(fresh).toHaveLength(23);
+    expect(fresh.map(({ name }) => name)).not.toContain(pets.name);
+    expect(fresh.filter(({ id }) => categories.some((old) => old.id === id))).toEqual([]);
+  });
+
+  // Holds `table` until both requests wait: `first` for the table, then `second` for the lock `first` has taken.
+  const bothAtOnce = async (table: string, first: () => Promise<Response>, second: () => Promise<Response>) => {
+    const blocker = createClient();
+    await blocker.connect();
+    try {
+      await blocker.query("BEGIN");
+      await blocker.query(`LOCK TABLE ${table} IN SHARE MODE`);
+      const firstAnswer = first();
+      await untilWaitingForALock(world.client, "relation");
+      const secondAnswer = second();
+      await untilWaitingForALock(world.client, "advisory");
+      await blocker.query("COMMIT");
+      return [(await firstAnswer).status, (await secondAnswer).status];
+    } finally {
+      await blocker.end();
+    }
+  };
+
+  const createPets = () => requestV1("POST", "/categories", { cookie: world.ana.cookie, body: pets });
+
+  test("C144 a category created while the data is erased comes with a fresh 23", async () => {
+    const old = await listCategories(world.ana);
+
+    expect(await bothAtOnce("classification_rules", () => deleteMyData(world.ana), createPets)).toEqual([204, 201]);
+
+    const categories = await listCategories(world.ana);
+    expect(categories).toHaveLength(24);
+    expect(categories.map(({ name }) => name)).toContain(pets.name);
+    expect(categories.filter(({ id }) => old.some((before) => before.id === id))).toEqual([]);
+  });
+
+  test("C145 data erased while a category is created takes that category too", async () => {
+    await listCategories(world.ana);
+
+    expect(await bothAtOnce("categories", createPets, () => deleteMyData(world.ana))).toEqual([201, 204]);
+
+    expect((await rowsOf(world.ana)).categories).toEqual([]);
+    expect(await listCategories(world.ana)).toHaveLength(23);
+  });
+
+  test("C146 data erased while a rule is created or edited waits for that write and takes the rule too", async () => {
+    const [category] = await listCategories(world.ana);
+    const erase = () => deleteMyData(world.ana);
+
+    const create = () =>
+      requestV1("POST", "/classification-rules", {
+        cookie: world.ana.cookie,
+        body: { text: "petz", category_id: category?.id },
+      });
+    expect(await bothAtOnce("classification_rules", create, erase)).toEqual([201, 204]);
+    expect((await rowsOf(world.ana)).rules).toEqual([]);
+
+    const [fresh] = await listCategories(world.ana);
+    const rule = await createdRecord(world.ana, "/classification-rules", { text: "petz", category_id: fresh?.id });
+    const edit = () =>
+      requestV1("PATCH", `/classification-rules/${rule.id}`, { cookie: world.ana.cookie, body: { text: "cobasi" } });
+    expect(await bothAtOnce("classification_rules", edit, erase)).toEqual([200, 204]);
+    expect((await rowsOf(world.ana)).rules).toEqual([]);
   });
 });
 
@@ -206,7 +307,7 @@ describe("every table of a person", () => {
   test("C115 every table of a person is erased or kept on purpose", async () => {
     expect(await brokenRules(today)).toEqual([]);
     expect(ERASED_TABLES).toEqual(today.flat());
-    expect(ERASED_TABLES).toEqual(expect.arrayContaining(FOUR_TABLES));
+    expect(ERASED_TABLES).toEqual(expect.arrayContaining(SEVEN_TABLES));
   });
 
   test("C116 a new table with user_id on no list breaks the rule", async () => {

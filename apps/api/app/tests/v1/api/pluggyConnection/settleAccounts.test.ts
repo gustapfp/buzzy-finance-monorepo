@@ -3,7 +3,7 @@ import pluggyConnectionModel from "api/v1/pluggyConnection/model";
 import type { ComparableAccount, FreshOutcome } from "api/v1/pluggyConnection/types";
 import { createClient } from "infra/database/database";
 import { newNumber } from "../pluggy/probeClient";
-import type { SignedInPerson } from "../utils";
+import type { TestPerson } from "../utils";
 import { World } from "./support";
 
 type Stored = { reason?: string; removed?: boolean; checked?: boolean; accounts?: ComparableAccount[] };
@@ -21,7 +21,7 @@ const checking = (): ComparableAccount => ({ kind: "checking", number: newNumber
 
 const store = async (
   { reason, removed = false, checked = true, accounts = [] }: Stored,
-  person: SignedInPerson = world.ana,
+  person: TestPerson = world.ana,
 ): Promise<string> => {
   const { rows } = await world.client.query(
     `INSERT INTO pluggy_items (connection_id, pluggy_item_id, attention_reason, removed_at, accounts_checked_at)

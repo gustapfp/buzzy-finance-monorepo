@@ -1,5 +1,6 @@
 import type { ClientBase } from "pg";
 import { DB } from "infra/database/database";
+import { inTransaction } from "infra/database/transaction";
 import { NotFoundError } from "infra/errors/NotFoundError";
 import {
   PluggyBankRepeatedError,
@@ -61,7 +62,7 @@ const lockUnchanged = async ({ id, revision }: PluggyConnection, client: ClientB
 };
 
 const markSecretExpired = async (userId: string, connection: PluggyConnection) =>
-  await DB.transaction(async (client) => {
+  await inTransaction(async (client) => {
     await lockUnchanged(connection, client);
     await client.query(MARK_SECRET_EXPIRED_STATEMENT, [connection.id]);
     await notificationModel.notify(
@@ -200,7 +201,7 @@ export const addBank = async (userId: string, body: BankAddRequestBody | undefin
   const item = await readItem(session, itemId);
   const toAdd: BankToAdd = { userId, connection, itemId, item, removedAtStart, others: new Map() };
   for (;;) {
-    const attempt = await DB.transaction((client) => tryToAdd(toAdd, client));
+    const attempt = await inTransaction((client) => tryToAdd(toAdd, client));
     if (attempt.state === "added") {
       return attempt;
     }

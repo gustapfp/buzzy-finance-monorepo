@@ -353,11 +353,11 @@ describe("the eight routes together", () => {
     const put = ["PUT", "/pluggy-connection"] as const;
     const post = ["POST", "/pluggy-connection/items"] as const;
 
-    await refused(put, { ...person, body: {} }, 422, "Confira estes campos: client_id, client_secret");
-    await refused(put, { ...person, body: { client_id } }, 422, "Confira estes campos: client_secret");
-    await refused(put, { ...person, body: { client_secret } }, 422, "Confira estes campos: client_id");
-    await refused(post, { ...person, body: {} }, 422, "Confira estes campos: item_id");
-    await refused(["PATCH", `/notifications/${randomUUID()}`], person, 422, "Confira estes campos: read");
+    await refused(put, { ...person, body: {} }, 422, "Estes campos não são válidos: client_id, client_secret");
+    await refused(put, { ...person, body: { client_id } }, 422, "Estes campos não são válidos: client_secret");
+    await refused(put, { ...person, body: { client_secret } }, 422, "Estes campos não são válidos: client_id");
+    await refused(post, { ...person, body: {} }, 422, "Estes campos não são válidos: item_id");
+    await refused(["PATCH", `/notifications/${randomUUID()}`], person, 422, "Estes campos não são válidos: read");
     await refused(put, carla, 403, forbidden);
     await refused(post, carla, 403, forbidden);
     await refused(["DELETE", `/pluggy-connection/items/${randomUUID()}`], person, 404, "Não encontramos esse banco");

@@ -1,8 +1,8 @@
-import { DB } from "infra/database/database";
+import { inTransaction } from "infra/database/transaction";
 import { PERSONAL_DATA_ERASERS } from "./consts";
 
 const deleteMyData = async (userId: string): Promise<void> =>
-  await DB.transaction(async (client) => {
+  await inTransaction(async (client) => {
     for (const { deleteAllOfUser } of PERSONAL_DATA_ERASERS) {
       await deleteAllOfUser(userId, client);
     }

@@ -36,7 +36,7 @@ const markRead = async (
   body: NotificationReadRequestBody | undefined,
 ): Promise<NotificationResponseBody> => {
   if (asRecord(body).read !== true) {
-    throw new InvalidFieldsError(["read"]);
+    throw new InvalidFieldsError(null, ["read"]);
   }
   const result = isUuid(id) ? await DB.query(MARK_NOTIFICATION_READ_STATEMENT, [id, userId]) : undefined;
   const notification: Notification | undefined = result?.rows[0];

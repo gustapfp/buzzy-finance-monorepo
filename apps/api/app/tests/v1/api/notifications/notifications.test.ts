@@ -4,7 +4,7 @@ import type { NotificationKind } from "api/v1/notifications/types";
 import { accountsPage, newAccount } from "../pluggy/probeClient";
 import { DOWN, SECRET_EXPIRED, SECRET_REFUSED, World, add, itemAnswer, jsonOf } from "../pluggyConnection/support";
 import { ISO_TIMESTAMP, callApi } from "../utils";
-import type { SignedInPerson } from "../utils";
+import type { TestPerson } from "../utils";
 
 const FIELDS = ["created_at", "data", "id", "kind", "read_at", "subject"];
 const NEEDS_PERSON = itemAnswer("WAITING_USER_INPUT");
@@ -18,13 +18,13 @@ beforeEach(() => world.reset());
 
 type Listed = { id: string; kind: string; subject: string; data: unknown; read_at: string | null; created_at: string };
 
-const listOf = async ({ cookie }: SignedInPerson) => {
+const listOf = async ({ cookie }: TestPerson) => {
   const response = await callApi("GET", "/notifications", { cookie });
   expect(response.status).toBe(200);
   return (await response.json()) as Listed[];
 };
 
-const insert = async ({ id }: SignedInPerson, createdAt = "2026-01-02T03:04:05Z"): Promise<string> => {
+const insert = async ({ id }: TestPerson, createdAt = "2026-01-02T03:04:05Z"): Promise<string> => {
   const { rows } = await world.client.query(
     "INSERT INTO notifications (user_id, kind, subject, created_at) VALUES ($1, 'bank_repeated', $2, $3) RETURNING id",
     [id, randomUUID(), createdAt],
@@ -32,7 +32,7 @@ const insert = async ({ id }: SignedInPerson, createdAt = "2026-01-02T03:04:05Z"
   return rows[0].id;
 };
 
-const mark = async ({ cookie }: SignedInPerson, id: string, body?: unknown) =>
+const mark = async ({ cookie }: TestPerson, id: string, body?: unknown) =>
   await jsonOf(await callApi("PATCH", `/notifications/${id}`, { cookie, body }));
 
 const readAtOf = async (id: string) =>
@@ -236,7 +236,7 @@ describe("the notifications table", () => {
 
   test("C109 the tables refuse the duplicates the plan names", async () => {
     const itemId = randomUUID();
-    const connect = async ({ id }: SignedInPerson): Promise<string> =>
+    const connect = async ({ id }: TestPerson): Promise<string> =>
       (await world.client.query("INSERT INTO pluggy_connections (user_id) VALUES ($1) RETURNING id", [id])).rows[0].id;
     const addItem = async (connectionId: string) =>
       await world.client.query("INSERT INTO pluggy_items (connection_id, pluggy_item_id) VALUES ($1, $2)", [
