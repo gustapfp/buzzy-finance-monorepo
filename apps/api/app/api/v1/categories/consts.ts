@@ -27,7 +27,8 @@ export const STARTING_SET: StartingCategory[] = [
   { kind: "transfer", key: "investimentos", name: "Investimentos" },
 ];
 
-// One lock per person, held until the transaction ends: shared by whoever adds categories, exclusive for the erase.
+// One lock per person, held until the transaction ends: shared by whoever adds categories or writes rules,
+// exclusive for the erase.
 export const LOCK_SET_FOR_ADDING_STATEMENT = `
 SELECT pg_advisory_xact_lock_shared(hashtextextended('categories:' || $1::text, 0));
 `;

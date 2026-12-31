@@ -74,7 +74,7 @@ describe("the invited person's first Google return takes over the invitation (cr
       expect(user.username).toBe("ana");
       expect(user.email_verified).toBe(true);
       expect(user.username_confirmed_at).toBeNull();
-      expect(user.permission).toEqual(["create:session:own"]);
+      expect(user.permission).toEqual(["create:session:own", "create:pluggy_connection:own"]);
       expect(await accountsOf(user.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
 
       const me = await getCurrentUser(cookie);

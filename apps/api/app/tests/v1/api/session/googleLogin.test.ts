@@ -253,7 +253,7 @@ describe("GET /api/auth/callback/google", () => {
     expect(user.username).toBe("ana");
     expect(user.username_confirmed_at).toBeNull();
     expect(user.email_verified).toBe(true);
-    expect(user.permission).toEqual(["create:session:own"]);
+    expect(user.permission).toEqual(["create:session:own", "create:pluggy_connection:own"]);
     expect(await accountsOf(user.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
   });
 
@@ -345,7 +345,7 @@ describe("GET /api/auth/callback/google", () => {
     expect(await accountsOf(before.id)).toEqual([{ provider_id: "google", account_id: "sub-ana" }]);
     expect(after.email_verified).toBe(true);
     expect(after.username_confirmed_at).toBeNull();
-    expect(after.permission).toEqual(["create:session:own"]);
+    expect(after.permission).toEqual(["create:session:own", "create:pluggy_connection:own"]);
     expect(await count("session")).toBe(1);
     expect((await loginUser({ email: ANA.email, password: ANA.password })).status).toBe(401);
   });
@@ -596,7 +596,7 @@ describe("GET /api/auth/callback/google", () => {
     const response = await signInWithGoogle({ sub: "sub-ana", email: ANA.email, email_verified: true });
 
     expect(response.headers.get("location")).toBe(WEBAPP_URL);
-    expect((await userByEmail(ANA.email)).permission).toEqual(["create:session:own"]);
+    expect((await userByEmail(ANA.email)).permission).toEqual(["create:session:own", "create:pluggy_connection:own"]);
   });
 
   test("callback path variants and HEAD answer 404", async () => {

@@ -104,4 +104,40 @@ describe("inTransaction", () => {
     expect(listeners).toBe(1);
     expect(used[0]?.listenerCount("error")).toBe(1);
   });
+
+  const connectAnswers = () => jest.spyOn(DB_POOL, "connect") as unknown as jest.SpyInstance<Promise<PoolClient>>;
+
+  test("a rollback that fails keeps the first error as the cause and destroys the client", async () => {
+    const gone = Object.assign(new Error("the connection is gone"), { code: "57P01" });
+    const release = jest.fn();
+    const query = jest.fn(async (statement: string) => {
+      if (statement === "ROLLBACK") {
+        throw gone;
+      }
+    });
+    const connect = connectAnswers();
+    connect.mockResolvedValue({ query, release, on: jest.fn(), off: jest.fn() } as unknown as PoolClient);
+    const first = Object.assign(new Error("the work failed"), { code: "22012" });
+    try {
+      const failure = await failureOf(() => Promise.reject(first));
+
+      expectUnavailable(failure, "22012");
+      expect((failure as ServiceUnavailableError).cause).toBe(first);
+      expect(release.mock.calls).toEqual([[gone]]);
+    } finally {
+      connect.mockRestore();
+    }
+  });
+
+  test("a transaction that gets no connection answers ServiceUnavailableError and does no work", async () => {
+    const connect = connectAnswers();
+    connect.mockRejectedValue(Object.assign(new Error("no connection"), { code: "ECONNREFUSED" }));
+    const work = jest.fn();
+    try {
+      expectUnavailable(await failureOf(work), "ECONNREFUSED");
+      expect(work).not.toHaveBeenCalled();
+    } finally {
+      connect.mockRestore();
+    }
+  });
 });

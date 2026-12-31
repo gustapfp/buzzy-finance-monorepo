@@ -1,6 +1,6 @@
-import { authenticateResult, readItemResult, report, send } from "./helpers";
+import { authenticateResult, readAccountsResult, readItemResult, report, send } from "./helpers";
 import { PluggySession } from "./session";
-import type { AuthenticateResult, PluggyCredentials, ReadItemResult } from "./types";
+import type { AuthenticateResult, PluggyAccount, PluggyCredentials, ReadAccountsResult, ReadItemResult } from "./types";
 
 const authenticate = async ({ clientId, clientSecret }: PluggyCredentials): Promise<AuthenticateResult> => {
   const answer = await send({
@@ -26,4 +26,22 @@ const readItem = async (session: PluggySession, itemId: string): Promise<ReadIte
   return result;
 };
 
-export const pluggyGateway = { authenticate, readItem };
+const readAccounts = async (session: PluggySession, itemId: string): Promise<ReadAccountsResult> => {
+  const apiKey = PluggySession.apiKeyOf(session);
+  const accounts: PluggyAccount[] = [];
+  for (let page = 1; ; page += 1) {
+    const query = new URLSearchParams({ itemId, ...(page > 1 && { page: String(page) }) });
+    const answer = await send({ method: "GET", path: `/accounts?${query}`, headers: { "X-API-KEY": apiKey } });
+    const result = readAccountsResult(answer);
+    if (result.outcome !== "healthy") {
+      report({ operation: "read_accounts", result, answer, hidden: [apiKey, itemId] });
+      return result;
+    }
+    accounts.push(...result.accounts);
+    if (page >= Number(answer.body.totalPages)) {
+      return { outcome: "healthy", accounts };
+    }
+  }
+};
+
+export const pluggyGateway = { authenticate, readItem, readAccounts };

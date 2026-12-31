@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import type { ChildProcess } from "node:child_process";
-import { randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { join } from "node:path";
 import { setPluggyFake } from "../utils";
@@ -124,13 +124,30 @@ export const newPerson = (): Person => ({
 
 export const keyAnswer = (person: Person) => ({ status: 200, body: { apiKey: person.apiKey } });
 
-type Answers = { auth?: PluggyFakeAnswer; item?: PluggyFakeAnswer };
+export const newNumber = (): string => `${randomInt(10_000_000, 100_000_000)}-${randomInt(10)}`;
 
-export const stateOf = (person: Person, { auth = keyAnswer(person), item }: Answers = {}) => ({
+export const newAccount = (subtype: string, fields: Record<string, unknown> = {}) => ({
+  id: randomUUID(),
+  type: "BANK",
+  subtype,
+  number: newNumber() as unknown,
+  name: `Account ${randomInt(1000)}`,
+  ...fields,
+});
+
+export const accountsPage = (accounts: object[], { page = 1, totalPages = 1 } = {}) => ({
+  status: 200,
+  body: { page, total: accounts.length, totalPages, results: accounts },
+});
+
+type Answers = { auth?: PluggyFakeAnswer; item?: PluggyFakeAnswer; accounts?: PluggyFakeAnswer };
+
+export const stateOf = (person: Person, { auth = keyAnswer(person), item, accounts }: Answers = {}) => ({
   [person.clientId]: {
     secret: person.clientSecret,
     auth,
     items: item === undefined ? {} : { [person.itemId]: item },
+    accounts: accounts === undefined ? {} : { [person.itemId]: accounts },
   },
 });
 

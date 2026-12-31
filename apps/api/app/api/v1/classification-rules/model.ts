@@ -3,6 +3,7 @@ import { DB } from "infra/database/database";
 import { inTransaction } from "infra/database/transaction";
 import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
+import { LOCK_SET_FOR_ADDING_STATEMENT } from "../categories/consts";
 import { comparisonKey, isUuid } from "../categories/helpers";
 import categoryModel from "../categories/model";
 import {
@@ -44,16 +45,24 @@ const invalidPairFields = async (
   return tag && tag.rows.length > 0 ? [] : ["tag_id"];
 };
 
-const writeRule = async (write: (client: PoolClient) => Promise<ClassificationRule>): Promise<RuleResponseBody> => {
+// The person's lock comes first: a write and an erase that each held rows the other needs would wait for each other.
+const writeRule = async (
+  userId: string,
+  write: (client: PoolClient) => Promise<ClassificationRule>,
+): Promise<RuleResponseBody> => {
   try {
-    return toRuleBody(await inTransaction(write));
+    const rule = await inTransaction(async (client) => {
+      await client.query(LOCK_SET_FOR_ADDING_STATEMENT, [userId]);
+      return await write(client);
+    });
+    return toRuleBody(rule);
   } catch (err) {
     throw uniqueViolationOf(err) === undefined ? err : ruleTextTaken(err);
   }
 };
 
 const createRule = async (userId: string, body: RuleRequestBody = {}): Promise<RuleResponseBody> =>
-  await writeRule(async (client) => {
+  await writeRule(userId, async (client) => {
     const text = readRuleText(body.text);
     const tagId = body.tag_id ?? null;
     const pairFields = await invalidPairFields(client, userId, body.category_id, tagId);
@@ -65,7 +74,7 @@ const createRule = async (userId: string, body: RuleRequestBody = {}): Promise<R
   });
 
 const updateRule = async (userId: string, id: string, body: RuleRequestBody = {}): Promise<RuleResponseBody> =>
-  await writeRule(async (client) => {
+  await writeRule(userId, async (client) => {
     const locked = isUuid(id) ? await client.query(LOCK_RULE_STATEMENT, [id, userId]) : undefined;
     const current: ClassificationRule | undefined = locked?.rows[0];
     if (!current) {

@@ -341,7 +341,15 @@ export type PluggyAnswerBody = { status: number; headers?: Record<string, string
 export type PluggyFakeStep = PluggyAnswerBody | { fault: "network" | "hang" };
 export type PluggyFakeAnswer = PluggyFakeStep | PluggyFakeStep[];
 export type PluggyFakeState = {
-  clients: Record<string, { secret: string; auth?: PluggyFakeAnswer; items: Record<string, PluggyFakeAnswer> }>;
+  clients: Record<
+    string,
+    {
+      secret: string;
+      auth?: PluggyFakeAnswer;
+      items: Record<string, PluggyFakeAnswer>;
+      accounts?: Record<string, PluggyFakeAnswer>;
+    }
+  >;
 };
 export type PluggyFakeRequest = {
   method: string;
@@ -473,4 +481,30 @@ export const createdRecord = async <T extends { id: string }>(
     throw new Error(`could not create ${JSON.stringify(body)} on ${path}: ${response.status}`);
   }
   return (await response.json()) as T;
+};
+
+export const callApi = async (
+  method: string,
+  path: string,
+  { cookie, body, origin = process.env.BASE_URL }: { cookie?: string; body?: unknown; origin?: string } = {},
+) =>
+  await fetch(`${origin}/api/v1${path}`, {
+    method,
+    headers: { "Content-Type": "application/json", ...(cookie && { Cookie: cookie }) },
+    // A string goes as it is, so that a test can send a body that is not JSON.
+    ...(body !== undefined && { body: typeof body === "string" ? body : JSON.stringify(body) }),
+  });
+
+export const waitUntil = async (
+  isDone: () => boolean | Promise<boolean>,
+  failure: () => string,
+  limitMs = 5000,
+): Promise<void> => {
+  const deadline = Date.now() + limitMs;
+  while (!(await isDone())) {
+    if (Date.now() > deadline) {
+      throw new Error(failure());
+    }
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
 };

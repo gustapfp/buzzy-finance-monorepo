@@ -146,7 +146,7 @@ describe("POST /api/v1/user completes a pending invitation", () => {
     const token = activationTokenFromEmail((await getLastEmail()).text);
 
     expect((await activateUser(token)).status).toBe(200);
-    expect((await rowOf("ana@test.com")).permission).toEqual(["create:session:own"]);
+    expect((await rowOf("ana@test.com")).permission).toEqual(["create:session:own", "create:pluggy_connection:own"]);
     const login = await loginUser({ email: "ana@test.com", password: PASSWORD });
 
     expect(login.status).toBe(200);

@@ -1,6 +1,14 @@
+import type { AccountKind } from "./types";
+
 export const PLUGGY_URL = "https://api.pluggy.ai";
 export const ANSWER_LIMIT_MS = 30_000;
 export const LONGEST_WAIT_SECONDS = 60;
+
+export const ACCOUNT_KINDS: ReadonlyMap<unknown, AccountKind> = new Map([
+  ["CHECKING_ACCOUNT", "checking"],
+  ["SAVINGS_ACCOUNT", "savings"],
+  ["CREDIT_CARD", "credit_card"],
+]);
 
 export const PLUGGY_CODE = /^[A-Z0-9_]{1,64}$/;
 // An unknown status can come in any spelling. Lowercase passes only without digits, so no id or secret does.

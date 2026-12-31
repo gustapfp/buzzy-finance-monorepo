@@ -263,8 +263,8 @@ const findActiveByOriginKey = async (userId: string, originKey: string): Promise
   return result.rows[0] ? { category_id: result.rows[0].id } : null;
 };
 
-// After the lock, rules go first, the order in which an edit of a rule takes its locks, so the two cannot wait for
-// each other. The etiquetas go with their categories, by the foreign key's cascade.
+// The lock keeps the writes of rules and the adding of categories out until the end. The etiquetas go with their
+// categories, by the foreign key's cascade.
 const deleteAllOfUser = async (userId: string, client: ClientBase): Promise<void> => {
   await client.query(LOCK_SET_FOR_ERASING_STATEMENT, [userId]);
   await client.query(DELETE_ALL_RULES_STATEMENT, [userId]);

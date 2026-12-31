@@ -3,7 +3,8 @@
 // It answers every request to Pluggy's address inside the process that sends it, from a state file that a test
 // writes with `setPluggyFake`. The file is read on every request, so a new state needs no restart. What it
 // receives goes to a second file, one JSON line per event, that `pluggyFakeRequests` reads.
-// State: { clients: { [clientId]: { secret, auth?, items: { [itemId]: answer } } } }. An answer is
+// State: { clients: { [clientId]: { secret, auth?, items: { [itemId]: answer }, accounts?: { [itemId]: answer } } } }.
+// An answer is
 // { status, headers, body } in Pluggy's wire format (a string body is sent as it is), { fault: "network" },
 // { fault: "hang" }, or a list of those served one per request, the last one repeating.
 import { createHash, randomUUID } from "node:crypto";
@@ -79,11 +80,13 @@ const answerAuth = (state, id, text) => {
   return answer;
 };
 
+// Pluggy documents the status of this refusal and not its codeDescription.
+const KEY_REFUSED = { status: 401, body: { code: 401, message: "Refused by the Pluggy fake" } };
+
 const answerItem = (state, id, url, apiKey) => {
   const clientId = clientOfKey.get(apiKey);
   if (clientId === undefined) {
-    // Pluggy documents the status of this refusal and not its codeDescription.
-    return { status: 401, body: { code: 401, message: "Refused by the Pluggy fake" } };
+    return KEY_REFUSED;
   }
   const itemId = url.pathname.slice("/items/".length);
   if (url.search || !UUID.test(itemId)) {
@@ -91,6 +94,22 @@ const answerItem = (state, id, url, apiKey) => {
   }
   const answer = own(own(state.clients, clientId)?.items, itemId);
   return answer === undefined ? refusal(404, "ITEM_NOT_FOUND") : nextAnswer(answer, id, `${clientId}/items/${itemId}`);
+};
+
+const answerAccounts = (state, id, url, apiKey) => {
+  const clientId = clientOfKey.get(apiKey);
+  if (clientId === undefined) {
+    return KEY_REFUSED;
+  }
+  const itemId = url.searchParams.get("itemId") ?? "";
+  const isKnown = [...url.searchParams.keys()].every((name) => name === "itemId" || name === "page");
+  if (!isKnown || !UUID.test(itemId)) {
+    return refusal(400, "INVALID_PARAMETERS");
+  }
+  const answer = own(own(state.clients, clientId)?.accounts, itemId);
+  return answer === undefined
+    ? refusal(404, "ITEM_NOT_FOUND")
+    : nextAnswer(answer, id, `${clientId}/accounts/${itemId}`);
 };
 
 const networkError = (request) =>
@@ -129,6 +148,8 @@ const answerPluggy = async (request, signal) => {
     answer = answerAuth(state, id, text);
   } else if (request.method === "GET" && /^\/items\/[^/]+$/.test(url.pathname)) {
     answer = answerItem(state, id, url, request.headers.get("x-api-key"));
+  } else if (request.method === "GET" && url.pathname === "/accounts") {
+    answer = answerAccounts(state, id, url, request.headers.get("x-api-key"));
   }
 
   if (answer.fault === "network") {
