@@ -59,7 +59,6 @@ export interface OriginCategory {
   category_id: string;
 }
 
-// ------ SCHEMAS ------
 export interface TagResponseBody {
   id: string;
   category_id: string;
@@ -79,11 +78,9 @@ export interface CategoryResponseBody {
   tags: TagResponseBody[];
 }
 
-// --- GET ---
 export type CategoryListRequest = Request<Record<string, never>, unknown, unknown, { archived?: string }>;
 export type CategoryListResponse = Response<CategoryResponseBody[]>;
 
-// --- POST ---
 export interface CategoryCreateRequestBody {
   name?: unknown;
   kind?: unknown;
@@ -91,7 +88,6 @@ export interface CategoryCreateRequestBody {
 export type CategoryCreateRequest = Request<Record<string, never>, unknown, CategoryCreateRequestBody | undefined>;
 export type CategoryResponse = Response<CategoryResponseBody>;
 
-// --- PATCH and DELETE ---
 export type RecordIdParams = {
   id: string;
 };
@@ -105,7 +101,6 @@ export interface CategoryUpdateRequestBody extends NamedRecordUpdateRequestBody 
 export type CategoryUpdateRequest = Request<RecordIdParams, unknown, CategoryUpdateRequestBody | undefined>;
 export type RecordDeleteRequest = Request<RecordIdParams>;
 
-// --- Etiquetas ---
 export interface TagCreateRequestBody {
   name?: unknown;
 }

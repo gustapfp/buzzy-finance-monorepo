@@ -3,6 +3,7 @@ import { DB } from "infra/database/database";
 import { inTransaction } from "infra/database/transaction";
 import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
+import { comparisonKey, isSameUuid, isUuid } from "infra/utils";
 import {
   ARCHIVE_CATEGORY_STATEMENT,
   ARCHIVE_TAG_STATEMENT,
@@ -29,10 +30,7 @@ import {
   categoryIsArchived,
   categoryNameTaken,
   categoryNotFound,
-  comparisonKey,
   isCategoryKind,
-  isSameUuid,
-  isUuid,
   kindIsFixed,
   readName,
   readUpdate,
@@ -57,7 +55,6 @@ import type {
   TagUpdateRequestBody,
 } from "./types";
 
-// The check runs after the lock, so it sees what an erase that held it left behind.
 const copyStartingSetIfMissing = async (userId: string, client: ClientBase): Promise<void> => {
   await client.query(LOCK_SET_FOR_ADDING_STATEMENT, [userId]);
   const existing = await client.query(HAS_ANY_CATEGORY_STATEMENT, [userId]);
@@ -263,8 +260,7 @@ const findActiveByOriginKey = async (userId: string, originKey: string): Promise
   return result.rows[0] ? { category_id: result.rows[0].id } : null;
 };
 
-// After the lock, rules go first, the order in which an edit of a rule takes its locks, so the two cannot wait for
-// each other. The etiquetas go with their categories, by the foreign key's cascade.
+// Rules go first, the order in which an edit of a rule takes its locks, or the two could deadlock.
 const deleteAllOfUser = async (userId: string, client: ClientBase): Promise<void> => {
   await client.query(LOCK_SET_FOR_ERASING_STATEMENT, [userId]);
   await client.query(DELETE_ALL_RULES_STATEMENT, [userId]);

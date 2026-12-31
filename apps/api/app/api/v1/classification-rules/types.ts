@@ -17,7 +17,6 @@ export interface RuleMatch {
   tag_id: string | null;
 }
 
-// ------ SCHEMAS ------
 export interface RuleResponseBody {
   id: string;
   text: string;
@@ -27,10 +26,8 @@ export interface RuleResponseBody {
   updated_at: string;
 }
 
-// --- GET ---
 export type RuleListResponse = Response<RuleResponseBody[]>;
 
-// --- POST and PATCH ---
 export interface RuleRequestBody {
   text?: unknown;
   category_id?: unknown;

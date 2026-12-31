@@ -418,8 +418,6 @@ export const untilWaitingForALock = async (client: Client, waitEvent = "%"): Pro
   throw new Error("nothing waited for the lock");
 };
 
-// Commits what `hold` did only once `request` waits for it. `client` watches from outside the transaction, whose
-// view of pg_stat_activity is frozen.
 export const requestDuringTransaction = async <T>(
   client: Client,
   hold: (holder: Client) => Promise<unknown>,
@@ -439,7 +437,6 @@ export const requestDuringTransaction = async <T>(
   }
 };
 
-// The request passes its own check and then meets the row at the unique constraint.
 export const requestDuringInsert = async (
   client: Client,
   insert: { statement: string; values: unknown[] },

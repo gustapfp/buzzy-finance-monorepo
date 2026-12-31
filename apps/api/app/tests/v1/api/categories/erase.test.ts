@@ -73,7 +73,6 @@ describe("an erase at the same moment as another call", () => {
     await blocker.connect();
     await eraser.connect();
     try {
-      // Lets the creation read and take its own lock, and stops it at its INSERT.
       await blocker.query("BEGIN");
       await blocker.query("LOCK TABLE categories IN SHARE MODE");
       const creation = createPets();

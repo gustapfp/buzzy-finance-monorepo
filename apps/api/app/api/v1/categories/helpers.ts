@@ -1,6 +1,7 @@
 import { ArchivedNameConflictError } from "infra/errors/ArchivedNameConflictError";
 import { ConflictError } from "infra/errors/ConflictError";
 import { NotFoundError } from "infra/errors/NotFoundError";
+import { textWithin } from "infra/utils";
 import { CATEGORY_KINDS, NAME_MAX_LENGTH } from "./consts";
 import type {
   Category,
@@ -13,28 +14,6 @@ import type {
   Tag,
   TagResponseBody,
 } from "./types";
-
-// Postgres refuses a NUL in text, so it counts as a blank. Some systems send "ã" as two characters; composed, it is one.
-export const collapseSpaces = (value: string): string =>
-  value.normalize("NFC").replaceAll("\0", " ").trim().replace(/\s+/g, " ");
-
-export const comparisonKey = (value: string): string =>
-  collapseSpaces(
-    value
-      .toLowerCase()
-      .normalize("NFD")
-      .replace(/[\u0300-\u036f]/g, ""),
-  );
-
-// The text as it is stored, or undefined when it is not a text of `min` to `max` characters. The minimum counts the
-// comparison key, so a text made only of accents does not pass and then compare as empty.
-export const textWithin = (value: unknown, min: number, max: number): string | undefined => {
-  if (typeof value !== "string") {
-    return undefined;
-  }
-  const text = collapseSpaces(value);
-  return [...comparisonKey(text)].length >= min && [...text].length <= max ? text : undefined;
-};
 
 export const readName = (value: unknown): string | undefined => textWithin(value, 1, NAME_MAX_LENGTH);
 
@@ -51,12 +30,6 @@ export const readUpdate = (body: NamedRecordUpdateRequestBody, current: NamedRec
     invalidFields,
   };
 };
-
-export const isUuid = (value: unknown): value is string =>
-  typeof value === "string" && /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value);
-
-export const isSameUuid = (value: unknown, id: string): boolean =>
-  typeof value === "string" && value.toLowerCase() === id;
 
 export const isCategoryKind = (value: unknown): value is CategoryKind => CATEGORY_KINDS.some((kind) => kind === value);
 

@@ -56,8 +56,7 @@ afterEach(() => {
   logged.mockRestore();
 });
 
-// An error event that nobody listens to is an uncaught exception, and Jest fails the test that is running: the nap
-// keeps the test running until a late one arrives.
+// `nap` keeps the test running, so Jest blames it for a late uncaught exception.
 describe("inTransaction", () => {
   test("a connection lost during a query answers ServiceUnavailableError and destroys the client", async () => {
     const failure = await failureOf(async (transaction) => {

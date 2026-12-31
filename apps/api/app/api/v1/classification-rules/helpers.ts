@@ -1,6 +1,6 @@
 import { ConflictError } from "infra/errors/ConflictError";
 import { NotFoundError } from "infra/errors/NotFoundError";
-import { textWithin } from "../categories/helpers";
+import { textWithin } from "infra/utils";
 import { RULE_TEXT_MAX_LENGTH, RULE_TEXT_MIN_LENGTH } from "./consts";
 import type { ClassificationRule, RuleResponseBody } from "./types";
 

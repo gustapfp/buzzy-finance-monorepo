@@ -3,7 +3,7 @@ import { DB } from "infra/database/database";
 import { inTransaction } from "infra/database/transaction";
 import { uniqueViolationOf } from "infra/database/uniqueViolation";
 import { InvalidFieldsError } from "infra/errors/InvalidFieldsError";
-import { comparisonKey, isUuid } from "../categories/helpers";
+import { comparisonKey, isUuid } from "infra/utils";
 import categoryModel from "../categories/model";
 import {
   DELETE_RULE_STATEMENT,
@@ -24,7 +24,6 @@ const listRules = async (userId: string): Promise<RuleResponseBody[]> => {
   return rules.map(toRuleBody);
 };
 
-// Locks the pair until the rule is written, so neither is archived in between.
 const invalidPairFields = async (
   client: PoolClient,
   userId: string,

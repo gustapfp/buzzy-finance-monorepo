@@ -1,6 +1,5 @@
 import { ValidationError } from "./ValidationError";
 
-// The same `validation_error` with its sentences in Portuguese; the routes that answer ValidationError stay in English.
 export class InvalidFieldsError extends ValidationError {
   constructor(cause: unknown, fields: string[]) {
     super(cause, fields);

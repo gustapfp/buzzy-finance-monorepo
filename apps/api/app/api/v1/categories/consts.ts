@@ -27,7 +27,6 @@ export const STARTING_SET: StartingCategory[] = [
   { kind: "transfer", key: "investimentos", name: "Investimentos" },
 ];
 
-// One lock per person, held until the transaction ends: shared by whoever adds categories, exclusive for the erase.
 export const LOCK_SET_FOR_ADDING_STATEMENT = `
 SELECT pg_advisory_xact_lock_shared(hashtextextended('categories:' || $1::text, 0));
 `;
@@ -52,7 +51,6 @@ FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS entry (origin_key
 ON CONFLICT DO NOTHING;
 `;
 
-// The kinds sort alphabetically in the order the API promises: expense, income, transfer.
 export const LIST_CATEGORIES_STATEMENT = `
 SELECT *
 FROM categories
@@ -153,7 +151,6 @@ WHERE
   AND id IS DISTINCT FROM $3;
 `;
 
-// The lock makes a category that is being archived at the same moment answer no row.
 export const INSERT_TAG_STATEMENT = `
 INSERT INTO tags (category_id, name, name_key)
 SELECT id, $3, $4

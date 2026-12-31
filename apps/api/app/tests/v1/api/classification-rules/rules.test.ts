@@ -99,7 +99,6 @@ describe("classification rules", () => {
       await expectRefusal(await create({ text, category_id: food.id }), 422, "validation_error", "text");
     }
     await expectRefusal(await create(undefined), 422, "validation_error", "text");
-    // Three combining accents and no letter: compared as empty, such a text would match every description.
     await expectRefusal(await create({ text: "\u0301\u0301\u0301", category_id: food.id }), 422, "validation_error");
     expect(await storedRules()).toEqual([]);
 
