@@ -6,6 +6,8 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { Client } from "pg";
 import { randomUUID } from "crypto";
+import { createClient } from "infra/database/database";
+import type { CategoryResponseBody } from "api/v1/categories/types";
 import type { LoginResponseBody } from "api/v1/session/types";
 
 const MIGRATIONS_URL = `${process.env.BASE_URL}/api/v1/migrations`;
@@ -377,4 +379,98 @@ export const pluggyFakeRequests = (): PluggyFakeRequest[] => {
   }
   // An event of a request that an earlier state answered has no method: that request was already emptied.
   return [...requests.values()].filter((request): request is PluggyFakeRequest => request.method !== undefined);
+};
+
+export type TestPerson = { id: string; email: string; cookie: string };
+
+export const signInNewPerson = async (client: Client, username: string): Promise<TestPerson> => {
+  const credentials = { username, email: `${username}@test.com`, password: "SecurePass!123" };
+  await registerAndActivate(credentials);
+  const login = await loginUser(credentials);
+  if (login.status !== 200) {
+    throw new Error(`could not log in ${username}: ${login.status}`);
+  }
+  const user = await client.query("SELECT id FROM users WHERE email = $1", [credentials.email]);
+  return { id: user.rows[0].id, email: credentials.email, cookie: extractSessionCookie(login) };
+};
+
+export const requestV1 = async (method: string, path: string, { cookie, body }: { cookie?: string; body?: unknown }) =>
+  await fetch(`${process.env.BASE_URL}/api/v1${path}`, {
+    method,
+    headers: {
+      ...(cookie ? { Cookie: cookie } : {}),
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
+    },
+    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+
+export const untilWaitingForALock = async (client: Client, waitEvent = "%"): Promise<void> => {
+  for (let attempt = 0; attempt < 250; attempt += 1) {
+    const waiting = await client.query(
+      "SELECT 1 FROM pg_stat_activity WHERE wait_event_type = 'Lock' AND wait_event LIKE $1",
+      [waitEvent],
+    );
+    if (waiting.rows.length > 0) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  throw new Error("nothing waited for the lock");
+};
+
+// Commits what `hold` did only once `request` waits for it. `client` watches from outside the transaction, whose
+// view of pg_stat_activity is frozen.
+export const requestDuringTransaction = async <T>(
+  client: Client,
+  hold: (holder: Client) => Promise<unknown>,
+  request: () => Promise<T>,
+): Promise<T> => {
+  const holder = createClient();
+  await holder.connect();
+  try {
+    await holder.query("BEGIN");
+    await hold(holder);
+    const answer = request();
+    await untilWaitingForALock(client);
+    await holder.query("COMMIT");
+    return await answer;
+  } finally {
+    await holder.end();
+  }
+};
+
+// The request passes its own check and then meets the row at the unique constraint.
+export const requestDuringInsert = async (
+  client: Client,
+  insert: { statement: string; values: unknown[] },
+  request: () => Promise<Response>,
+): Promise<Response> =>
+  await requestDuringTransaction(client, (holder) => holder.query(insert.statement, insert.values), request);
+
+export const listCategories = async (person: TestPerson, query = ""): Promise<CategoryResponseBody[]> => {
+  const response = await requestV1("GET", `/categories${query}`, { cookie: person.cookie });
+  if (response.status !== 200) {
+    throw new Error(`could not list the categories: ${response.status}`);
+  }
+  return (await response.json()) as CategoryResponseBody[];
+};
+
+export const categoryNamed = async (person: TestPerson, name: string): Promise<CategoryResponseBody> => {
+  const category = (await listCategories(person, "?archived=include")).find((candidate) => candidate.name === name);
+  if (!category) {
+    throw new Error(`no category named ${name}`);
+  }
+  return category;
+};
+
+export const createdRecord = async <T extends { id: string }>(
+  person: TestPerson,
+  path: string,
+  body: Record<string, unknown>,
+): Promise<T> => {
+  const response = await requestV1("POST", path, { cookie: person.cookie, body });
+  if (response.status !== 201) {
+    throw new Error(`could not create ${JSON.stringify(body)} on ${path}: ${response.status}`);
+  }
+  return (await response.json()) as T;
 };
