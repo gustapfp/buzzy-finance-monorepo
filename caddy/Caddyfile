@@ -1,0 +1,35 @@
+{$DOMAIN} {
+	encode zstd gzip
+
+	# The migrations endpoint has no auth. deploy.sh calls it from inside the
+	# api container; the internet never reaches it.
+	handle /api/v1/migrations* {
+		respond 404
+	}
+
+	# The invite route has no session either. invite.sh calls it from inside the
+	# api container, and the API itself refuses anything that came through a proxy.
+	handle /api/v1/invitations* {
+		respond 404
+	}
+
+	# Password sign-up exists only for dev and the suites; the API answers 404 to it
+	# outside NODE_ENV=local too. A separate handle written after this one would never run.
+	handle /api/* {
+		@signup {
+			method POST
+			path /api/v1/user /api/v1/user/
+		}
+		respond @signup 404
+		reverse_proxy api:8080
+	}
+
+	handle {
+		reverse_proxy web:3000
+	}
+}
+
+# www is only an alias: the session cookie and the Google redirect URI are on the bare domain.
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
